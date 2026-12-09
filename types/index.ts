@@ -9,6 +9,9 @@ export interface Product {
   badge: string;
   emoji: string;
   description: string;
+  available?: boolean;
+  availableQuantity?: number;
+  inStock?: boolean;
 }
 
 export interface CartItem {

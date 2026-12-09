@@ -6,7 +6,7 @@ import { InventoryError, OrderInputError, DELIVERY_FEE, parseOrderInput } from "
 import { InventoryModel } from "@/models/Inventory";
 import { OrderModel } from "@/models/Order";
 import { ProductModel } from "@/models/Product";
-import { products as defaultProducts } from "@/lib/products";
+import { ensureCatalogAndInventory } from "@/lib/server/catalog";
 import {
   getCache,
   setCache,
@@ -20,36 +20,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-async function ensureCatalogAndInventory() {
-  const count = await ProductModel.countDocuments();
-  if (count < defaultProducts.length) {
-    for (const p of defaultProducts) {
-      await ProductModel.updateOne(
-        { productId: p.id },
-        {
-          $setOnInsert: {
-            productId: p.id,
-            name: p.name,
-            category: p.category,
-            price: p.price,
-            rating: p.rating,
-            badge: p.badge || "",
-            emoji: p.emoji,
-            description: p.description,
-            available: true
-          }
-        },
-        { upsert: true }
-      );
-      await InventoryModel.updateOne(
-        { productId: p.id },
-        { $setOnInsert: { availableQuantity: 100 } },
-        { upsert: true }
-      );
-    }
-  }
-}
 
 function isTransactionUnsupported(error: unknown): boolean {
   if (error instanceof Error) {
@@ -237,13 +207,15 @@ export async function POST(request: Request) {
       // Cache response under idempotency key for 24h
       await setCache(idempotencyCacheKey, orderData, 86400);
 
-      // Invalidate user orders cache and inventory caches
+      // Invalidate user orders, inventory, and product catalog caches
       const invalidations: Promise<unknown>[] = [
         deleteCache(`cache:orders:user:${user.id}`),
-        deleteCache("cache:inventory:all")
+        deleteCache("cache:inventory:all"),
+        deleteCachePattern("cache:products:*")
       ];
       for (const item of input.items) {
         invalidations.push(deleteCache(`cache:inventory:${item.productId}`));
+        invalidations.push(deleteCache(`cache:product:${item.productId}`));
       }
       await Promise.all(invalidations);
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { AdminInventoryMenuTab } from "@/components/admin/AdminInventoryMenuTab";
 import { money } from "@/lib/cart";
 import { Fulfillment } from "@/types";
 
@@ -35,6 +36,7 @@ interface AdminOrder {
 const statusOptions = ["Pending", "Preparing", "Ready", "Delivered", "Cancelled"] as const;
 
 export default function AdminDashboardPage() {
+  const [activeTab, setActiveTab] = useState<"orders" | "inventory">("orders");
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -248,41 +250,92 @@ export default function AdminDashboardPage() {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.85rem", color: "#a5a5a5", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-                style={{ accentColor: "#f5a623" }}
-              />
-              Auto-refresh (15s)
-            </label>
+            {activeTab === "orders" && (
+              <>
+                <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.85rem", color: "#a5a5a5", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={autoRefresh}
+                    onChange={(e) => setAutoRefresh(e.target.checked)}
+                    style={{ accentColor: "#f5a623" }}
+                  />
+                  Auto-refresh (15s)
+                </label>
 
-            <button
-              type="button"
-              onClick={fetchOrders}
-              disabled={loading}
-              style={{
-                background: "#1c1c1c",
-                color: "#fff",
-                border: "1px solid rgba(255,255,255,0.15)",
-                padding: "8px 16px",
-                borderRadius: "10px",
-                fontSize: "0.85rem",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px"
-              }}
-            >
-              <i className={`fa-solid fa-arrows-rotate ${loading ? "fa-spin" : ""}`} />
-              Refresh
-            </button>
-            <span style={{ fontSize: "0.8rem", color: "#777" }}>
-              Updated: {lastRefreshed.toLocaleTimeString()}
-            </span>
+                <button
+                  type="button"
+                  onClick={fetchOrders}
+                  disabled={loading}
+                  style={{
+                    background: "#1c1c1c",
+                    color: "#fff",
+                    border: "1px solid rgba(255,255,255,0.15)",
+                    padding: "8px 16px",
+                    borderRadius: "10px",
+                    fontSize: "0.85rem",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "8px"
+                  }}
+                >
+                  <i className={`fa-solid fa-arrows-rotate ${loading ? "fa-spin" : ""}`} />
+                  Refresh
+                </button>
+                <span style={{ fontSize: "0.8rem", color: "#777" }}>
+                  Updated: {lastRefreshed.toLocaleTimeString()}
+                </span>
+              </>
+            )}
           </div>
         </div>
+
+        {/* Dashboard Section Tabs */}
+        <div style={{ display: "flex", gap: "10px", marginBottom: "28px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab("orders")}
+            style={{
+              background: activeTab === "orders" ? "#f5a623" : "#141414",
+              color: activeTab === "orders" ? "#141414" : "#ccc",
+              border: activeTab === "orders" ? "1px solid #f5a623" : "1px solid rgba(255,255,255,0.1)",
+              padding: "10px 18px",
+              borderRadius: "10px",
+              fontWeight: 700,
+              fontSize: "0.9rem",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px"
+            }}
+          >
+            <i className="fa-solid fa-receipt" /> Orders ({orders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("inventory")}
+            style={{
+              background: activeTab === "inventory" ? "#f5a623" : "#141414",
+              color: activeTab === "inventory" ? "#141414" : "#ccc",
+              border: activeTab === "inventory" ? "1px solid #f5a623" : "1px solid rgba(255,255,255,0.1)",
+              padding: "10px 18px",
+              borderRadius: "10px",
+              fontWeight: 700,
+              fontSize: "0.9rem",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px"
+            }}
+          >
+            <i className="fa-solid fa-boxes-stacked" /> Inventory & Menu
+          </button>
+        </div>
+
+        {activeTab === "inventory" ? (
+          <AdminInventoryMenuTab />
+        ) : (
+          <>
 
         {/* Error Banner */}
         {error && (
@@ -606,6 +659,8 @@ export default function AdminDashboardPage() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </div>
     </main>
