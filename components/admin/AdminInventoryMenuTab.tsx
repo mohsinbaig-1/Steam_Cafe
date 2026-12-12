@@ -8,6 +8,8 @@ const categories: Array<{ value: ProductCategory; label: string; defaultEmoji: s
   { value: "burgers", label: "Burgers", defaultEmoji: "🍔" },
   { value: "pizza", label: "Pizza", defaultEmoji: "🍕" },
   { value: "chicken", label: "Chicken", defaultEmoji: "🍗" },
+  { value: "rolls", label: "Rolls", defaultEmoji: "🌯" },
+  { value: "sandwiches", label: "Sandwiches", defaultEmoji: "🥪" },
   { value: "fries", label: "Fries", defaultEmoji: "🍟" },
   { value: "drinks", label: "Drinks", defaultEmoji: "🥤" }
 ];

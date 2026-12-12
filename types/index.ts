@@ -1,4 +1,11 @@
-export type ProductCategory = "burgers" | "pizza" | "chicken" | "fries" | "drinks";
+export type ProductCategory =
+  | "burgers"
+  | "pizza"
+  | "chicken"
+  | "rolls"
+  | "sandwiches"
+  | "fries"
+  | "drinks";
 
 export interface Product {
   id: number;

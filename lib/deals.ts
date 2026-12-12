@@ -23,36 +23,7 @@ export interface PromoCodeDefinition {
   maxDiscount?: number;
 }
 
-export const DEAL_BUNDLES: DealBundle[] = [
-  {
-    id: "family-deal",
-    title: "Steam Family Deal",
-    tag: "FAMILY FAVOURITE",
-    description: "Steam Zinger Burger, Steam Special Pizza, Loaded Fries and two Cold Drinks.",
-    emoji: "🍔 🍕 🍟 🥤",
-    bundlePrice: 1499,
-    originalPrice: 2037,
-    items: [
-      { productId: 1, quantity: 1 },
-      { productId: 5, quantity: 1 },
-      { productId: 11, quantity: 1 },
-      { productId: 14, quantity: 2 }
-    ]
-  },
-  {
-    id: "duo-zinger-combo",
-    title: "Duo Zinger Combo",
-    tag: "BEST VALUE",
-    description: "Two Steam Zinger Burgers and two chilled Cold Drinks made for sharing.",
-    emoji: "🍔 🍔 🥤",
-    bundlePrice: 999,
-    originalPrice: 1238,
-    items: [
-      { productId: 1, quantity: 2 },
-      { productId: 14, quantity: 2 }
-    ]
-  }
-];
+export const DEAL_BUNDLES: DealBundle[] = [];
 
 export const PROMO_CODES: Record<string, PromoCodeDefinition> = {
   STEAM10: {

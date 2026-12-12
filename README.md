@@ -28,6 +28,7 @@ existing visual identity without maintaining a second frontend.
    npm install
    npm run seed
    ```
+   Run `npm run seed` again after changing the menu to sync product names and prices.
 
 3. **Start the authentication service**:
    ```bash

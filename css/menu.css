@@ -216,11 +216,21 @@
     height: 210px;
 
     display: flex;
-
     align-items: center;
     justify-content: center;
 
+    overflow: hidden;
+
     background: #191919;
+}
+
+.menu-product-photo {
+    object-fit: cover;
+    transition: transform 0.3s ease;
+}
+
+.menu-product-card:hover .menu-product-photo {
+    transform: scale(1.05);
 }
 
 .menu-product-emoji {
@@ -242,6 +252,7 @@
 
     top: 12px;
     left: 12px;
+    z-index: 1;
 
     padding: 5px 9px;
 
@@ -352,6 +363,7 @@
 
 .menu-stock-badge {
     position: absolute;
+    z-index: 1;
     top: 12px;
     right: 12px;
     padding: 5px 9px;

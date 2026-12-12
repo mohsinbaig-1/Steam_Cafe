@@ -10,8 +10,8 @@ const filters: Array<[string, string]> = [
   ["burgers", "🍔 Burgers"],
   ["pizza", "🍕 Pizza"],
   ["chicken", "🍗 Chicken"],
-  ["fries", "🍟 Fries"],
-  ["drinks", "🥤 Drinks"]
+  ["rolls", "🌯 Rolls"],
+  ["sandwiches", "🥪 Sandwiches"]
 ];
 
 export default function MenuPage() {
@@ -86,7 +86,7 @@ export default function MenuPage() {
           <h1>
             What are you <span>craving?</span>
           </h1>
-          <p>Explore our delicious selection of burgers, pizzas, chicken, fries and drinks.</p>
+          <p>Explore our burgers, pizzas, crispy chicken and paratha rolls.</p>
         </div>
       </section>
       <section className="menu-main">

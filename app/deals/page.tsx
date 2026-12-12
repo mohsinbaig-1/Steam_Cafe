@@ -48,16 +48,24 @@ export default function DealsPage() {
           <h1>
             More flavour, <span>better value.</span>
           </h1>
-          <p>
-            Enjoy curated bundles made for sharing. Bundle discounts are automatically applied at
-            checkout!
-          </p>
+          <p>Combo offers are being updated. Browse the current food menu and check back for future deals.</p>
         </div>
       </section>
 
       <section className="section">
         <div className="container" style={{ display: "grid", gap: "24px" }}>
-          {DEAL_BUNDLES.map((bundle) => {
+          {DEAL_BUNDLES.length === 0 ? (
+            <div className="deal-banner">
+              <div>
+                <p className="section-label">MENU UPDATE</p>
+                <h2>Combo offers are being updated</h2>
+                <p>Browse the current menu for individual items while we confirm today&apos;s combos.</p>
+                <Link href="/menu" className="btn btn-primary">
+                  View Menu <i className="fa-solid fa-arrow-right" />
+                </Link>
+              </div>
+            </div>
+          ) : DEAL_BUNDLES.map((bundle) => {
             const savings = bundle.originalPrice - bundle.bundlePrice;
             const isAdded = addedDealId === bundle.id;
             return (

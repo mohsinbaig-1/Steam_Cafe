@@ -6,7 +6,7 @@ const productSchema = new Schema(
     name: { type: String, required: true, trim: true },
     category: {
       type: String,
-      enum: ["burgers", "pizza", "chicken", "fries", "drinks"],
+      enum: ["burgers", "pizza", "chicken", "rolls", "sandwiches", "fries", "drinks"],
       required: true
     },
     price: { type: Number, required: true, min: 0 },

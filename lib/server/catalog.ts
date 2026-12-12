@@ -9,6 +9,8 @@ export const PRODUCT_CATEGORIES: ProductCategory[] = [
   "burgers",
   "pizza",
   "chicken",
+  "rolls",
+  "sandwiches",
   "fries",
   "drinks"
 ];
@@ -107,8 +109,10 @@ export async function getCatalogProducts(
   const filter: Record<string, unknown> = {};
   if (!options?.includeUnavailable) {
     filter.available = true;
+    filter.category = { $in: PRODUCT_CATEGORIES };
   }
   if (normalizedCategory && normalizedCategory !== "all") {
+    if (!isProductCategory(normalizedCategory)) return [];
     filter.category = normalizedCategory;
   }
 

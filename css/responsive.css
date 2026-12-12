@@ -56,6 +56,11 @@
         height: 400px;
     }
 
+    .hero-food-frame {
+        width: min(100%, 340px);
+        height: 350px;
+    }
+
     .category-grid {
         grid-template-columns: repeat(3, 1fr);
     }
@@ -109,8 +114,9 @@
         height: 280px;
     }
 
-    .food-placeholder {
-        font-size: 120px;
+    .hero-food-frame {
+        width: min(100%, 260px);
+        height: 280px;
     }
 
     .floating-card {

@@ -20,7 +20,7 @@ await mongoose.connect(process.env.MONGODB_URI, {
 
 const db = mongoose.connection.db;
 
-// Verify product 2 (Steam Beef Burger) which was in the user's checkout screenshot
+// Verify product 2 (Zinger Burger) from the current menu
 const product2 = await db.collection("products").findOne({ productId: 2 });
 console.log("Product 2 in DB:", product2?.name, "- Available:", product2?.available);
 
