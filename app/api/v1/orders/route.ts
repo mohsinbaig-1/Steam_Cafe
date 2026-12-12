@@ -1,39 +1,34 @@
 import mongoose from "mongoose";
+import { calculateOrderPricing } from "@/lib/deals";
 import { authenticateRequest } from "@/lib/server/auth";
 import { handleApiError, isRecord, jsonError } from "@/lib/server/api";
+import { ensureCatalogAndInventory } from "@/lib/server/catalog";
 import { connectToDatabase } from "@/lib/server/db";
-import { InventoryError, OrderInputError, DELIVERY_FEE, parseOrderInput } from "@/lib/server/orders";
+import {
+  DELIVERY_FEE,
+  InventoryError,
+  OrderInputError,
+  parseOrderInput
+} from "@/lib/server/orders";
+import { PaymentError, verifyCardPaymentIntent } from "@/lib/server/payments";
+import {
+  acquireDistributedLock,
+  checkRateLimit,
+  deleteCache,
+  deleteCachePattern,
+  getCache,
+  getOrSetCache,
+  publishOrderEvent,
+  releaseDistributedLock,
+  setCache
+} from "@/lib/server/redis";
+import { runWithTransactionFallback } from "@/lib/server/transactions";
 import { InventoryModel } from "@/models/Inventory";
 import { OrderModel } from "@/models/Order";
 import { ProductModel } from "@/models/Product";
-import { ensureCatalogAndInventory } from "@/lib/server/catalog";
-import {
-  getCache,
-  setCache,
-  deleteCache,
-  deleteCachePattern,
-  getOrSetCache,
-  acquireDistributedLock,
-  releaseDistributedLock,
-  checkRateLimit
-} from "@/lib/server/redis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function isTransactionUnsupported(error: unknown): boolean {
-  if (error instanceof Error) {
-    const msg = error.message.toLowerCase();
-    return (
-      msg.includes("replica set") ||
-      msg.includes("transactions are not supported") ||
-      msg.includes("transaction numbers are only allowed") ||
-      ("codeName" in error && (error as { codeName?: string }).codeName === "IllegalOperation") ||
-      ("code" in error && (error as { code?: number }).code === 20)
-    );
-  }
-  return false;
-}
 
 function readIdempotencyKey(request: Request) {
   const value = request.headers.get("idempotency-key")?.trim();
@@ -47,7 +42,6 @@ export async function GET(request: Request) {
   try {
     const user = await authenticateRequest(request);
 
-    // If customer, utilize Redis cache-aside (30s TTL)
     if (user.role !== "staff" && user.role !== "admin") {
       const userOrders = await getOrSetCache(
         `cache:orders:user:${user.id}`,
@@ -60,7 +54,6 @@ export async function GET(request: Request) {
       return Response.json(userOrders);
     }
 
-    // Staff/Admin gets live orders
     await connectToDatabase();
     const orders = await OrderModel.find({}).sort({ createdAt: -1 }).lean();
     return Response.json(orders);
@@ -143,6 +136,37 @@ export async function POST(request: Request) {
         };
       });
 
+      const pricing = calculateOrderPricing(
+        orderItems.map((item) => ({
+          productId: item.productId,
+          unitPrice: item.unitPrice,
+          quantity: item.quantity
+        })),
+        input.fulfillment.type,
+        DELIVERY_FEE,
+        input.promoCode
+      );
+
+      if (input.promoCode && pricing.promoError) {
+        throw new OrderInputError(pricing.promoError);
+      }
+
+      let paymentStatus: "unpaid" | "paid" = "unpaid";
+      let cardLast4 = "";
+
+      if (input.paymentMethod === "card") {
+        const verification = await verifyCardPaymentIntent({
+          paymentIntentId: input.paymentIntentId,
+          userId: user.id,
+          expectedAmount: pricing.total
+        });
+        if (!verification.verified) {
+          throw new PaymentError("Card payment has not been confirmed yet.", 402);
+        }
+        paymentStatus = verification.status;
+        cardLast4 = verification.cardLast4;
+      }
+
       // Sort items by productId to prevent deadlocks across concurrent transactions
       for (const item of input.items.slice().sort((left, right) => left.productId - right.productId)) {
         const inventory = await InventoryModel.findOneAndUpdate(
@@ -155,59 +179,53 @@ export async function POST(request: Request) {
         }
       }
 
-      const subtotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
-      const deliveryFee = input.fulfillment.type === "delivery" ? DELIVERY_FEE : 0;
       const [order] = await OrderModel.create(
-        [{
-          userId: user.id,
-          idempotencyKey,
-          items: orderItems,
-          subtotal,
-          deliveryFee,
-          total: subtotal + deliveryFee,
-          fulfillment: input.fulfillment,
-          paymentMethod: input.paymentMethod,
-          notes: input.notes,
-          status: "Pending"
-        }],
+        [
+          {
+            userId: user.id,
+            idempotencyKey,
+            items: orderItems,
+            subtotal: pricing.subtotal,
+            bundleDiscount: pricing.bundleDiscount,
+            promoDiscount: pricing.promoDiscount,
+            discount: pricing.discount,
+            promoCode: pricing.promoCode,
+            deliveryFee: pricing.deliveryFee,
+            total: pricing.total,
+            fulfillment: input.fulfillment,
+            paymentMethod: input.paymentMethod,
+            paymentStatus,
+            paymentIntentId: input.paymentIntentId,
+            cardLast4,
+            notes: input.notes,
+            status: "Pending"
+          }
+        ],
         opts
       );
       return order;
     };
 
-    let createdOrder: any = null;
-    let session: mongoose.ClientSession | null = null;
+    let createdOrder: unknown = null;
     try {
-      session = await mongoose.startSession();
-      await session.withTransaction(async () => {
-        createdOrder = await processOrder(session!);
-      });
+      createdOrder = await runWithTransactionFallback(processOrder);
     } catch (transactionError) {
-      if (isTransactionUnsupported(transactionError)) {
-        // Fallback for standalone MongoDB deployments without replica set
-        createdOrder = await processOrder();
-      } else if (isRecord(transactionError) && transactionError.code === 11000) {
+      if (isRecord(transactionError) && transactionError.code === 11000) {
         const existingOrder = await OrderModel.findOne({ userId: user.id, idempotencyKey }).lean();
         if (existingOrder) {
           await setCache(idempotencyCacheKey, existingOrder, 86400);
           return Response.json(existingOrder, { status: 200 });
         }
-      } else {
-        throw transactionError;
       }
-    } finally {
-      if (session) {
-        await session.endSession();
-      }
+      throw transactionError;
     }
 
-    // 4. Update Caches upon successful order creation
     if (createdOrder) {
-      const orderData = createdOrder.toObject ? createdOrder.toObject() : createdOrder;
-      // Cache response under idempotency key for 24h
+      const orderRecord = createdOrder as { toObject?: () => Record<string, unknown> };
+      const orderData = orderRecord.toObject ? orderRecord.toObject() : (createdOrder as Record<string, unknown>);
+
       await setCache(idempotencyCacheKey, orderData, 86400);
 
-      // Invalidate user orders, inventory, and product catalog caches
       const invalidations: Promise<unknown>[] = [
         deleteCache(`cache:orders:user:${user.id}`),
         deleteCache("cache:inventory:all"),
@@ -218,6 +236,13 @@ export async function POST(request: Request) {
         invalidations.push(deleteCache(`cache:product:${item.productId}`));
       }
       await Promise.all(invalidations);
+
+      await publishOrderEvent({
+        type: "order.created",
+        order: orderData,
+        userId: user.id,
+        timestamp: new Date().toISOString()
+      });
 
       return Response.json(orderData, { status: 201 });
     }

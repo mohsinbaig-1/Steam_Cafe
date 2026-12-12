@@ -1,10 +1,28 @@
+import { EventEmitter } from "events";
 import Redis from "ioredis";
+
+export type OrderStreamEvent = {
+  type: "order.created" | "order.updated";
+  order: Record<string, unknown>;
+  userId: string;
+  timestamp: string;
+};
+
+type MemoryRateBucket = {
+  count: number;
+  resetAt: number;
+};
 
 type RedisCache = {
   client: Redis | null;
+  subscriber: Redis | null;
   isAvailable: boolean;
   warnedOnce: boolean;
+  localEmitter: EventEmitter;
+  memoryRateLimits: Map<string, MemoryRateBucket>;
 };
+
+const ORDER_EVENTS_CHANNEL = "steamcafe:orders:events";
 
 const globalWithRedis = globalThis as typeof globalThis & {
   __steamCafeRedis?: RedisCache;
@@ -12,10 +30,14 @@ const globalWithRedis = globalThis as typeof globalThis & {
 
 const cached: RedisCache = globalWithRedis.__steamCafeRedis ?? {
   client: null,
+  subscriber: null,
   isAvailable: false,
-  warnedOnce: false
+  warnedOnce: false,
+  localEmitter: new EventEmitter(),
+  memoryRateLimits: new Map()
 };
 
+cached.localEmitter.setMaxListeners(100);
 globalWithRedis.__steamCafeRedis = cached;
 
 /**
@@ -213,6 +235,39 @@ export async function releaseDistributedLock(lockKey: string): Promise<boolean> 
     return false;
   }
 }
+function checkMemoryRateLimit(
+  key: string,
+  limit: number,
+  windowSeconds: number
+): { allowed: boolean; remaining: number } {
+  const now = Date.now();
+  if (cached.memoryRateLimits.size > 500) {
+    for (const [bucketKey, bucket] of cached.memoryRateLimits.entries()) {
+      if (bucket.resetAt <= now) {
+        cached.memoryRateLimits.delete(bucketKey);
+      }
+    }
+  }
+
+  const existing = cached.memoryRateLimits.get(key);
+  if (!existing || existing.resetAt <= now) {
+    cached.memoryRateLimits.set(key, {
+      count: 1,
+      resetAt: now + windowSeconds * 1000
+    });
+    return { allowed: true, remaining: Math.max(0, limit - 1) };
+  }
+
+  existing.count += 1;
+  const allowed = existing.count <= limit;
+  const remaining = Math.max(0, limit - existing.count);
+  return { allowed, remaining };
+}
+
+/**
+ * Simple atomic rate limiter using Redis INCR and EXPIRE,
+ * with an in-memory sliding fallback when Redis is unavailable.
+ */
 export async function checkRateLimit(
   key: string,
   limit: number = 20,
@@ -220,8 +275,7 @@ export async function checkRateLimit(
 ): Promise<{ allowed: boolean; remaining: number }> {
   const client = getRedisClient();
   if (!client || !cached.isAvailable) {
-    // Allow if Redis is not running
-    return { allowed: true, remaining: limit };
+    return checkMemoryRateLimit(key, limit, windowSeconds);
   }
 
   try {
@@ -234,6 +288,60 @@ export async function checkRateLimit(
     const remaining = Math.max(0, limit - current);
     return { allowed, remaining };
   } catch {
-    return { allowed: true, remaining: limit };
+    return checkMemoryRateLimit(key, limit, windowSeconds);
   }
+}
+
+/**
+ * Publishes an order lifecycle event over Redis Pub/Sub (and local EventEmitter fallback).
+ */
+export async function publishOrderEvent(event: OrderStreamEvent): Promise<void> {
+  const client = getRedisClient();
+  if (client && cached.isAvailable) {
+    try {
+      await client.publish(ORDER_EVENTS_CHANNEL, JSON.stringify(event));
+      return;
+    } catch {
+      // Fallback to local emitter below
+    }
+  }
+  cached.localEmitter.emit(ORDER_EVENTS_CHANNEL, event);
+}
+
+/**
+ * Subscribes to live order events (via Redis Pub/Sub if available, else local EventEmitter).
+ * Returns an unsubscribe cleanup callback.
+ */
+export function subscribeOrderEvents(
+  listener: (event: OrderStreamEvent) => void
+): () => void {
+  const client = getRedisClient();
+  if (client && cached.isAvailable) {
+    try {
+      if (!cached.subscriber) {
+        const sub = client.duplicate();
+        sub.on("error", () => {
+          // Ignore transient subscriber errors; local emitter stays active
+        });
+        sub.subscribe(ORDER_EVENTS_CHANNEL).catch(() => {});
+        sub.on("message", (channel, rawMessage) => {
+          if (channel !== ORDER_EVENTS_CHANNEL) return;
+          try {
+            const parsed = JSON.parse(rawMessage) as OrderStreamEvent;
+            cached.localEmitter.emit(ORDER_EVENTS_CHANNEL, parsed);
+          } catch {
+            // ignore malformed event payload
+          }
+        });
+        cached.subscriber = sub;
+      }
+    } catch {
+      // fallback to local emitter only
+    }
+  }
+
+  cached.localEmitter.on(ORDER_EVENTS_CHANNEL, listener);
+  return () => {
+    cached.localEmitter.off(ORDER_EVENTS_CHANNEL, listener);
+  };
 }

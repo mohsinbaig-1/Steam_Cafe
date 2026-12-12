@@ -2,29 +2,40 @@ import { connectToDatabase } from "@/lib/server/db";
 import { handleApiError, isRecord, jsonError } from "@/lib/server/api";
 import { comparePassword, hashPassword } from "@/lib/server/passwords";
 import { signUserToken } from "@/lib/server/auth";
+import { checkRateLimit } from "@/lib/server/redis";
 import { isValidEmail } from "@/lib/validation";
 import { UserModel } from "@/models/User";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function ensureAdminUser() {
-  const adminEmail = "admin@steamcafe.com";
-  const existing = await UserModel.findOne({ email: adminEmail });
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim() || "unknown";
+  }
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
 
+async function ensureConfiguredAdminUser() {
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (!adminEmail || !adminPassword) {
+    return;
+  }
+
+  const existing = await UserModel.findOne({ email: adminEmail });
   if (!existing) {
-    // No admin user at all — create one
-    const passwordHash = await hashPassword("admin123");
+    const passwordHash = await hashPassword(adminPassword);
     await UserModel.create({
       fullName: "Steam Cafe Admin",
       email: adminEmail,
-      phone: "03001234567",
+      phone: "03000000000",
       passwordHash,
       role: "admin"
     });
   } else if (!existing.passwordHash || existing.role !== "admin") {
-    // User exists but has missing hash or wrong role — repair it
-    const passwordHash = existing.passwordHash || await hashPassword("admin123");
+    const passwordHash = existing.passwordHash || (await hashPassword(adminPassword));
     await UserModel.updateOne(
       { _id: existing._id },
       { $set: { role: "admin", passwordHash } }
@@ -34,6 +45,12 @@ async function ensureAdminUser() {
 
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIp(request);
+    const ipLimit = await checkRateLimit(`ratelimit:auth:login:ip:${clientIp}`, 15, 60);
+    if (!ipLimit.allowed) {
+      return jsonError("Too many login attempts. Please try again in a minute.", 429);
+    }
+
     const body: unknown = await request.json();
     if (!isRecord(body)) {
       return jsonError("Request body must be a valid JSON object.", 400);
@@ -50,9 +67,14 @@ export async function POST(request: Request) {
       return jsonError("Validation failed.", 400, errors);
     }
 
+    const emailLimit = await checkRateLimit(`ratelimit:auth:login:email:${email}`, 10, 60);
+    if (!emailLimit.allowed) {
+      return jsonError("Too many login attempts for this account. Please wait a minute.", 429);
+    }
+
     await connectToDatabase();
     await UserModel.init();
-    await ensureAdminUser();
+    await ensureConfiguredAdminUser();
 
     const user = await UserModel.findOne({ email });
     if (!user) {

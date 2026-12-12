@@ -7,6 +7,8 @@ export type OrderInput = {
   items: Array<{ productId: number; quantity: number }>;
   fulfillment: Fulfillment;
   paymentMethod: "cash" | "card";
+  promoCode: string;
+  paymentIntentId: string;
   notes: string;
 };
 
@@ -80,10 +82,17 @@ export function parseOrderInput(value: unknown): OrderInput {
     throw new OrderInputError("Payment method must be cash or card.");
   }
 
+  const promoCode =
+    typeof value.promoCode === "string" ? value.promoCode.trim().toUpperCase().slice(0, 40) : "";
+  const paymentIntentId =
+    typeof value.paymentIntentId === "string" ? value.paymentIntentId.trim().slice(0, 200) : "";
+
   return {
     items,
     fulfillment: parseFulfillment(value.fulfillment),
     paymentMethod: value.paymentMethod,
+    promoCode,
+    paymentIntentId,
     notes: typeof value.notes === "string" ? value.notes.trim().slice(0, 1000) : ""
   };
 }

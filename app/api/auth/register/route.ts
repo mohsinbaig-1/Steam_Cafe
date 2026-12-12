@@ -1,14 +1,29 @@
 import { connectToDatabase } from "@/lib/server/db";
 import { handleApiError, isRecord, jsonError } from "@/lib/server/api";
 import { hashPassword } from "@/lib/server/passwords";
+import { checkRateLimit } from "@/lib/server/redis";
 import { isValidEmail } from "@/lib/validation";
 import { UserModel } from "@/models/User";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim() || "unknown";
+  }
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
 export async function POST(request: Request) {
   try {
+    const clientIp = getClientIp(request);
+    const rateCheck = await checkRateLimit(`ratelimit:auth:register:ip:${clientIp}`, 5, 60);
+    if (!rateCheck.allowed) {
+      return jsonError("Too many registration attempts. Please try again in a minute.", 429);
+    }
+
     const body: unknown = await request.json();
     if (!isRecord(body)) {
       return jsonError("Request body must be a valid JSON object.", 400);
@@ -72,4 +87,3 @@ export async function POST(request: Request) {
     return handleApiError(error);
   }
 }
-

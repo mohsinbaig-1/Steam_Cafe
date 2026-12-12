@@ -9,6 +9,37 @@ const { validateRegistration, validateLogin } = require("./validation");
 const config = getConfig();
 const app = express();
 
+const rateBuckets = new Map();
+function createRateLimiter(limit, windowMs, keyPrefix) {
+    return (req, res, next) => {
+        const now = Date.now();
+        if (rateBuckets.size > 500) {
+            for (const [k, bucket] of rateBuckets.entries()) {
+                if (bucket.resetAt <= now) rateBuckets.delete(k);
+            }
+        }
+        const forwarded = req.headers["x-forwarded-for"];
+        const ip = (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.ip) || "unknown";
+        const key = `${keyPrefix}:${ip}`;
+        let bucket = rateBuckets.get(key);
+        if (!bucket || bucket.resetAt <= now) {
+            bucket = { count: 1, resetAt: now + windowMs };
+            rateBuckets.set(key, bucket);
+            return next();
+        }
+        bucket.count += 1;
+        if (bucket.count > limit) {
+            return res.status(429).json({
+                error: "Too many authentication attempts. Please try again in a minute."
+            });
+        }
+        return next();
+    };
+}
+
+const loginRateLimiter = createRateLimiter(15, 60 * 1000, "auth:login");
+const registerRateLimiter = createRateLimiter(5, 60 * 1000, "auth:register");
+
 app.use(cors({
     origin(origin, callback) {
         if (!origin || config.frontendOrigins.includes(origin)) {
@@ -47,7 +78,7 @@ app.get("/health", async (req, res, next) => {
     }
 });
 
-app.post("/api/auth/register", async (req, res, next) => {
+app.post("/api/auth/register", registerRateLimiter, async (req, res, next) => {
     try {
         const { value, errors } = validateRegistration(req.body || {});
         if (Object.keys(errors).length > 0) throw validationError(errors);
@@ -85,7 +116,7 @@ app.post("/api/auth/register", async (req, res, next) => {
     }
 });
 
-app.post("/api/auth/login", async (req, res, next) => {
+app.post("/api/auth/login", loginRateLimiter, async (req, res, next) => {
     try {
         const { value, errors } = validateLogin(req.body || {});
         if (Object.keys(errors).length > 0) throw validationError(errors);

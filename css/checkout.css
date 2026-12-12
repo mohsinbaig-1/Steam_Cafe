@@ -724,3 +724,63 @@
         padding: 14px;
     }
 }
+
+
+.card-payment-fields {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #302c31;
+}
+
+.promo-box {
+    margin-top: 16px;
+}
+
+.promo-input-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.promo-input-row input {
+    flex: 1;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #302c31;
+    background: #141215;
+    color: #fff;
+    font-size: 13px;
+}
+
+.promo-btn {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: none;
+    background: #f5a623;
+    color: #111;
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.promo-btn.remove {
+    background: #2c262d;
+    color: #fca5a5;
+}
+
+.promo-feedback {
+    margin: 6px 0 0;
+    font-size: 12px;
+}
+
+.promo-feedback.ok {
+    color: #86efac;
+}
+
+.promo-feedback.err {
+    color: #fca5a5;
+}
+
+.summary-row.discount-row {
+    color: #86efac;
+}

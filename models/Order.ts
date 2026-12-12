@@ -30,10 +30,21 @@ const orderSchema = new Schema(
     idempotencyKey: { type: String, required: true },
     items: { type: [orderItemSchema], required: true },
     subtotal: { type: Number, required: true, min: 0 },
+    bundleDiscount: { type: Number, default: 0, min: 0 },
+    promoDiscount: { type: Number, default: 0, min: 0 },
+    discount: { type: Number, default: 0, min: 0 },
+    promoCode: { type: String, default: "", maxlength: 40 },
     deliveryFee: { type: Number, required: true, min: 0 },
     total: { type: Number, required: true, min: 0 },
     fulfillment: { type: fulfillmentSchema, required: true },
     paymentMethod: { type: String, enum: ["cash", "card"], required: true },
+    paymentStatus: {
+      type: String,
+      enum: ["unpaid", "paid", "refunded"],
+      default: "unpaid"
+    },
+    paymentIntentId: { type: String, default: "" },
+    cardLast4: { type: String, default: "" },
     notes: { type: String, default: "", maxlength: 1000 },
     status: {
       type: String,

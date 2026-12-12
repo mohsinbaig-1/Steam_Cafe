@@ -32,14 +32,23 @@ export interface Fulfillment {
   branch?: string;
 }
 
+export type PaymentStatus = "unpaid" | "paid" | "refunded";
+
 export interface Order {
   id: string;
   items: CartItem[];
   subtotal: number;
+  bundleDiscount?: number;
+  promoDiscount?: number;
+  discount?: number;
+  promoCode?: string;
   deliveryFee: number;
   total: number;
   fulfillment: Fulfillment;
   paymentMethod: string;
+  paymentStatus?: PaymentStatus;
+  paymentIntentId?: string;
+  cardLast4?: string;
   notes: string;
   status: string;
   createdAt: string;

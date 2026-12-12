@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminInventoryMenuTab } from "@/components/admin/AdminInventoryMenuTab";
+import { useOrderStream, type ClientOrderStreamEvent } from "@/lib/client/useOrderStream";
 import { money } from "@/lib/cart";
 import { Fulfillment } from "@/types";
 
@@ -48,7 +49,7 @@ export default function AdminDashboardPage() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     if (typeof window === "undefined") return;
     const token = window.sessionStorage.getItem("steamCafeAuthToken");
     const rawUser = window.sessionStorage.getItem("steamCafeUser");
@@ -88,19 +89,41 @@ export default function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchOrders();
   }, []);
 
   useEffect(() => {
-    if (!autoRefresh || userRole !== "admin" && userRole !== "staff") return;
+    fetchOrders();
+  }, [fetchOrders]);
+
+  const isAuthorizedStaff = userRole === "admin" || userRole === "staff";
+
+  const handleStreamEvent = useCallback((event: ClientOrderStreamEvent) => {
+    const incoming = event.order as unknown as AdminOrder;
+    const incomingId = incoming._id || incoming.id;
+    if (!incomingId) return;
+
+    setOrders((prev) => {
+      const exists = prev.some((o) => (o._id || o.id) === incomingId);
+      if (exists) {
+        return prev.map((o) => ((o._id || o.id) === incomingId ? { ...o, ...incoming } : o));
+      }
+      return [incoming, ...prev];
+    });
+    setLastRefreshed(new Date());
+  }, []);
+
+  const { connected: streamConnected } = useOrderStream(
+    autoRefresh && isAuthorizedStaff,
+    handleStreamEvent
+  );
+
+  useEffect(() => {
+    if (!autoRefresh || !isAuthorizedStaff || streamConnected) return;
     const interval = window.setInterval(() => {
       fetchOrders();
-    }, 15000); // Polling every 15 seconds for live orders
+    }, 15000);
     return () => window.clearInterval(interval);
-  }, [autoRefresh, userRole]);
+  }, [autoRefresh, isAuthorizedStaff, streamConnected, fetchOrders]);
 
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
     const token = typeof window !== "undefined" ? window.sessionStorage.getItem("steamCafeAuthToken") : null;
@@ -206,13 +229,8 @@ export default function AdminDashboardPage() {
           </div>
           <h1 style={{ fontSize: "1.8rem", marginBottom: "12px" }}>Admin Access Required</h1>
           <p style={{ color: "#a5a5a5", marginBottom: "24px", lineHeight: "1.6" }}>
-            This page is restricted to Steam Cafe managers and staff. Please log in with your administrator account to view customer orders.
+            This page is restricted to Steam Cafe managers and staff. Please log in with your authorized administrator or staff credentials.
           </p>
-          <div style={{ background: "#222", padding: "16px", borderRadius: "12px", marginBottom: "24px", textAlign: "left", fontSize: "0.9rem" }}>
-            <strong style={{ color: "#f5a623", display: "block", marginBottom: "6px" }}>Default Admin Credentials:</strong>
-            <div>Email: <code>admin@steamcafe.com</code></div>
-            <div>Password: <code>admin123</code></div>
-          </div>
           <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
             <Link
               href="/login?redirect=/admin"
@@ -259,7 +277,7 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setAutoRefresh(e.target.checked)}
                     style={{ accentColor: "#f5a623" }}
                   />
-                  Auto-refresh (15s)
+                  {streamConnected ? "Live Stream (SSE)" : "Auto-refresh (15s)"}
                 </label>
 
                 <button

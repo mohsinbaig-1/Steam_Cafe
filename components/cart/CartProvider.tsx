@@ -9,20 +9,57 @@ type CartContextValue = {
   count: number;
   subtotal: number;
   add: (product: Product) => void;
+  addMany: (entries: Array<{ product: Product; quantity: number }>) => void;
   change: (id: number, amount: number) => void;
   remove: (id: number) => void;
+  clear: () => void;
 };
 
 const CartContext = createContext<CartContextValue | null>(null);
+
+function appendProductToCart(prev: CartItem[], product: Product, quantityToAdd = 1): CartItem[] {
+  const maxQty =
+    typeof product.availableQuantity === "number" ? product.availableQuantity : Infinity;
+  if (product.inStock === false || maxQty <= 0) {
+    return prev;
+  }
+
+  const existing = prev.find((item) => item.id === product.id);
+  const currentQty = existing?.quantity ?? 0;
+  const nextQty = Math.min(maxQty, currentQty + quantityToAdd);
+  if (nextQty <= currentQty) {
+    return prev;
+  }
+
+  if (existing) {
+    return prev.map((item) =>
+      item.id === product.id ? { ...item, quantity: nextQty } : item
+    );
+  }
+
+  return [
+    ...prev,
+    {
+      id: product.id,
+      name: product.name,
+      price: product.price,
+      emoji: product.emoji,
+      quantity: nextQty
+    }
+  ];
+}
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   useEffect(() => setItems(readCart()), []);
 
-  const persist = (next: CartItem[]) => {
-    setItems(next);
-    saveCart(next);
-    window.dispatchEvent(new Event("steam-cafe-cart-updated"));
+  const updateCart = (updater: (prev: CartItem[]) => CartItem[]) => {
+    setItems((prev) => {
+      const next = updater(prev);
+      saveCart(next);
+      window.dispatchEvent(new Event("steam-cafe-cart-updated"));
+      return next;
+    });
   };
 
   const value = useMemo(
@@ -30,40 +67,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       items,
       count: itemCount(items),
       subtotal: subtotal(items),
-      add: (product: Product) => {
-        const maxQty =
-          typeof product.availableQuantity === "number" ? product.availableQuantity : Infinity;
-        if (product.inStock === false || maxQty <= 0) {
-          return;
-        }
-        const existing = items.find((item) => item.id === product.id);
-        if (existing && existing.quantity >= maxQty) {
-          return;
-        }
-        persist(
-          existing
-            ? items.map((item) =>
-                item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-              )
-            : [
-                ...items,
-                {
-                  id: product.id,
-                  name: product.name,
-                  price: product.price,
-                  emoji: product.emoji,
-                  quantity: 1
-                }
-              ]
-        );
-      },
+      add: (product: Product) => updateCart((prev) => appendProductToCart(prev, product, 1)),
+      addMany: (entries: Array<{ product: Product; quantity: number }>) =>
+        updateCart((prev) =>
+          entries.reduce(
+            (acc, entry) => appendProductToCart(acc, entry.product, entry.quantity),
+            prev
+          )
+        ),
       change: (id: number, amount: number) =>
-        persist(
-          items
+        updateCart((prev) =>
+          prev
             .map((item) => (item.id === id ? { ...item, quantity: item.quantity + amount } : item))
             .filter((item) => item.quantity > 0)
         ),
-      remove: (id: number) => persist(items.filter((item) => item.id !== id))
+      remove: (id: number) => updateCart((prev) => prev.filter((item) => item.id !== id)),
+      clear: () => updateCart(() => [])
     }),
     [items]
   );
