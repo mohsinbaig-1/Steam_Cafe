@@ -361,6 +361,7 @@ export default function AdminDashboardPage() {
           <div style={{ background: "#222", padding: "16px", borderRadius: "12px", marginBottom: "24px", textAlign: "left", fontSize: "0.9rem" }}>
             <strong style={{ color: "#f5a623", display: "block", marginBottom: "6px" }}>Default Admin Credentials:</strong>
             <div>Email: <code>admin@steamcafe.com</code></div>
+            <div>Phone: <code>03288848480</code></div>
             <div>Password: <code>admin123</code></div>
           </div>
           <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>

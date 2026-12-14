@@ -57,7 +57,7 @@ const result = await UserModel.findOneAndUpdate(
     $set: {
       fullName: "Steam Cafe Admin",
       email: "admin@steamcafe.com",
-      phone: "03001234567",
+      phone: "03288848480",
       passwordHash: hash,
       role: "admin"
     }

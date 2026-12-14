@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 async function ensureAdminUser() {
   const adminEmail = "admin@steamcafe.com";
+  const adminPhone = "03288848480";
   const existing = await UserModel.findOne({ email: adminEmail });
 
   if (!existing) {
@@ -18,16 +19,17 @@ async function ensureAdminUser() {
     await UserModel.create({
       fullName: "Steam Cafe Admin",
       email: adminEmail,
-      phone: "03001234567",
+      phone: adminPhone,
       passwordHash,
       role: "admin"
     });
-  } else if (!existing.passwordHash || existing.role !== "admin") {
-    // User exists but has missing hash or wrong role — repair it
+  } else if (!existing.passwordHash || existing.role !== "admin" || existing.phone === "03001234567" || !existing.phone) {
+    // User exists but has missing hash, wrong role, or placeholder phone — repair it
     const passwordHash = existing.passwordHash || await hashPassword("admin123");
+    const phone = existing.phone && existing.phone !== "03001234567" ? existing.phone : adminPhone;
     await UserModel.updateOne(
       { _id: existing._id },
-      { $set: { role: "admin", passwordHash } }
+      { $set: { role: "admin", passwordHash, phone } }
     );
   }
 }
