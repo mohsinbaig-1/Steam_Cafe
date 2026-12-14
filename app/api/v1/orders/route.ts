@@ -1,45 +1,16 @@
 import mongoose from "mongoose";
 import { authenticateRequest } from "@/lib/server/auth";
 import { handleApiError, isRecord } from "@/lib/server/api";
+import { ensureCatalogAndInventory } from "@/lib/server/catalog";
 import { connectToDatabase } from "@/lib/server/db";
 import { InventoryError, OrderInputError, DELIVERY_FEE, parseOrderInput } from "@/lib/server/orders";
+import { calculateDealSummary } from "@/lib/deals";
 import { InventoryModel } from "@/models/Inventory";
 import { OrderModel } from "@/models/Order";
 import { ProductModel } from "@/models/Product";
-import { products as defaultProducts } from "@/lib/products";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-async function ensureCatalogAndInventory() {
-  const count = await ProductModel.countDocuments();
-  if (count === 0) {
-    for (const p of defaultProducts) {
-      await ProductModel.updateOne(
-        { productId: p.id },
-        {
-          $setOnInsert: {
-            productId: p.id,
-            name: p.name,
-            category: p.category,
-            price: p.price,
-            rating: p.rating,
-            badge: p.badge || "",
-            emoji: p.emoji,
-            description: p.description,
-            available: true
-          }
-        },
-        { upsert: true }
-      );
-      await InventoryModel.updateOne(
-        { productId: p.id },
-        { $setOnInsert: { availableQuantity: 100 } },
-        { upsert: true }
-      );
-    }
-  }
-}
 
 function isTransactionUnsupported(error: unknown): boolean {
   if (error instanceof Error) {
@@ -136,6 +107,8 @@ export async function POST(request: Request) {
       }
 
       const subtotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
+      const { discount, appliedDeals } = calculateDealSummary(orderItems);
+      const cappedDiscount = Math.min(subtotal, discount);
       const deliveryFee = input.fulfillment.type === "delivery" ? DELIVERY_FEE : 0;
       const [order] = await OrderModel.create(
         [{
@@ -143,8 +116,10 @@ export async function POST(request: Request) {
           idempotencyKey,
           items: orderItems,
           subtotal,
+          discount: cappedDiscount,
+          appliedDeals,
           deliveryFee,
-          total: subtotal + deliveryFee,
+          total: Math.max(0, subtotal - cappedDiscount + deliveryFee),
           fulfillment: input.fulfillment,
           paymentMethod: input.paymentMethod,
           notes: input.notes,

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/components/cart/CartProvider";
 import { DELIVERY_FEE, money } from "@/lib/cart";
@@ -9,15 +9,29 @@ import { saveOrder } from "@/lib/orders";
 import { isValidPhone } from "@/lib/validation";
 import { Fulfillment } from "@/types";
 
+function createIdempotencyKey() {
+  return `order_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+}
+
 export default function CheckoutPage() {
-  const { items, subtotal } = useCart();
+  const { items, subtotal, discount, appliedDeals, clear } = useCart();
   const router = useRouter();
   const [method, setMethod] = useState<"delivery" | "pickup">("delivery");
-  const [payment, setPayment] = useState("cash");
+  const [payment, setPayment] = useState<"cash" | "card">("cash");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [details, setDetails] = useState({ name: "", phone: "", address: "", city: "", area: "", branch: "main", notes: "" });
+
+  const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
+  const cartSignature = useMemo(
+    () => items.map((item) => `${item.id}:${item.quantity}`).join("|"),
+    [items]
+  );
+
+  useEffect(() => {
+    idempotencyKeyRef.current = createIdempotencyKey();
+  }, [cartSignature, method]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -40,16 +54,30 @@ export default function CheckoutPage() {
     }
   }, []);
 
-  const update = (key: keyof typeof details, value: string) => setDetails((current) => ({ ...current, [key]: value }));
+  const update = (key: keyof typeof details, value: string) =>
+    setDetails((current) => ({ ...current, [key]: value }));
+
   const delivery = method === "delivery" && subtotal > 0 ? DELIVERY_FEE : 0;
+  const total = Math.max(0, subtotal - discount + delivery);
 
   const placeOrder = async () => {
     if (!items.length) {
       setMessage("Your cart is empty.");
       return;
     }
-    if (method === "delivery" && (!details.name || !details.phone || !details.address || !details.city || !isValidPhone(details.phone))) {
-      setMessage("Please provide valid delivery information and a valid Pakistani phone number.");
+
+    if (payment === "card") {
+      setMessage("Online card payment is not connected yet. Please choose Cash on delivery / pickup.");
+      return;
+    }
+
+    if (!details.name.trim() || !details.phone.trim() || !isValidPhone(details.phone.trim())) {
+      setMessage("Please provide your name and a valid Pakistani phone number (e.g. 03XX XXXXXXX).");
+      return;
+    }
+
+    if (method === "delivery" && (!details.address.trim() || !details.city.trim())) {
+      setMessage("Please provide a valid delivery address and city.");
       return;
     }
 
@@ -63,11 +91,22 @@ export default function CheckoutPage() {
     setSubmitting(true);
     setMessage("Submitting order to Steam Cafe...");
 
-    const fulfillment: Fulfillment = method === "delivery"
-      ? { type: "delivery", name: details.name.trim(), phone: details.phone.trim(), address: details.address.trim(), city: details.city.trim(), area: details.area.trim() }
-      : { type: "pickup", branch: details.branch };
-
-    const idempotencyKey = `order_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const fulfillment: Fulfillment =
+      method === "delivery"
+        ? {
+            type: "delivery",
+            name: details.name.trim(),
+            phone: details.phone.trim(),
+            address: details.address.trim(),
+            city: details.city.trim(),
+            area: details.area.trim()
+          }
+        : {
+            type: "pickup",
+            branch: details.branch,
+            name: details.name.trim(),
+            phone: details.phone.trim()
+          };
 
     try {
       const response = await fetch("/api/v1/orders", {
@@ -75,7 +114,7 @@ export default function CheckoutPage() {
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "Idempotency-Key": idempotencyKey
+          "Idempotency-Key": idempotencyKeyRef.current
         },
         body: JSON.stringify({
           items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
@@ -91,13 +130,15 @@ export default function CheckoutPage() {
         throw new Error(data.error || "Failed to place order in database. Please check your connection.");
       }
 
-      const createdId = data._id || data.id || `SC-${Date.now()}`;
+      const createdId = String(data._id || data.id || `SC-${Date.now()}`);
       saveOrder({
-        id: String(createdId),
+        id: createdId,
         items,
-        subtotal,
-        deliveryFee: delivery,
-        total: subtotal + delivery,
+        subtotal: data.subtotal ?? subtotal,
+        discount: data.discount ?? discount,
+        appliedDeals: data.appliedDeals ?? appliedDeals,
+        deliveryFee: data.deliveryFee ?? delivery,
+        total: data.total ?? total,
         fulfillment,
         paymentMethod: payment,
         notes: details.notes.trim(),
@@ -105,10 +146,10 @@ export default function CheckoutPage() {
         createdAt: data.createdAt || new Date().toISOString()
       });
 
-      window.localStorage.removeItem("steamCafeCart");
-      window.dispatchEvent(new Event("steam-cafe-cart-updated"));
+      clear();
+      idempotencyKeyRef.current = createIdempotencyKey();
       setMessage("Order placed and saved to database successfully!");
-      window.setTimeout(() => router.push("/order-success"), 800);
+      window.setTimeout(() => router.push(`/order-success?orderId=${encodeURIComponent(createdId)}`), 800);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "An error occurred while placing order.");
     } finally {
@@ -188,7 +229,17 @@ export default function CheckoutPage() {
               <div className="checkout-card">
                 <div className="card-heading">
                   <div className="heading-icon"><i className="fa-solid fa-store" /></div>
-                  <div><span className="section-tag">PICKUP</span><h2>Select a branch</h2></div>
+                  <div><span className="section-tag">PICKUP</span><h2>Pickup Contact &amp; Branch</h2></div>
+                </div>
+                <div className="form-grid" style={{ marginBottom: "18px" }}>
+                  <div className="form-group">
+                    <label htmlFor="pickup-name">Full Name</label>
+                    <input id="pickup-name" value={details.name} onChange={(event) => update("name", event.target.value)} placeholder="Enter your full name" />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="pickup-phone">Phone Number</label>
+                    <input id="pickup-phone" value={details.phone} onChange={(event) => update("phone", event.target.value)} placeholder="03XX XXXXXXX" />
+                  </div>
                 </div>
                 <div className="branch-options">
                   {[["main", "Steam Cafe - Main Branch", "Open today · 11:00 AM – 11:00 PM"], ["mall", "Steam Cafe - Mall Branch", "Open today · 11:00 AM – 12:00 AM"]].map(([value, label, text]) => (
@@ -208,13 +259,19 @@ export default function CheckoutPage() {
                 <div><span className="section-tag">PAYMENT</span><h2>Payment method</h2></div>
               </div>
               <div className="payment-options">
-                {[["cash", "Cash on delivery / pickup", "Pay when your order is ready."], ["card", "Card payment", "Payment integration is not connected yet."]].map(([value, label, text]) => (
-                  <label className={`payment-option ${payment === value ? "active" : ""}`} key={value}>
-                    <input type="radio" name="payment" checked={payment === value} onChange={() => setPayment(value)} />
-                    <i className={`fa-solid ${value === "cash" ? "fa-money-bill" : "fa-credit-card"}`} />
-                    <div><strong>{label}</strong><span>{text}</span></div>
-                  </label>
-                ))}
+                <label className={`payment-option ${payment === "cash" ? "active" : ""}`}>
+                  <input type="radio" name="payment" checked={payment === "cash"} onChange={() => setPayment("cash")} />
+                  <i className="fa-solid fa-money-bill" />
+                  <div><strong>Cash on delivery / pickup</strong><span>Pay when your order is ready.</span></div>
+                </label>
+                <label
+                  className={`payment-option ${payment === "card" ? "active" : ""}`}
+                  style={{ opacity: 0.55, cursor: "not-allowed" }}
+                >
+                  <input type="radio" name="payment" disabled checked={payment === "card"} onChange={() => setPayment("card")} />
+                  <i className="fa-solid fa-credit-card" />
+                  <div><strong>Card payment (Coming Soon)</strong><span>Online payment integration is not connected yet.</span></div>
+                </label>
               </div>
             </div>
 
@@ -244,8 +301,14 @@ export default function CheckoutPage() {
             ))}
             <div className="summary-divider" />
             <div className="summary-row"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>
+            {discount > 0 && (
+              <div className="summary-row" style={{ color: "#4ade80" }}>
+                <span>Deal Discount ({appliedDeals.join(", ")})</span>
+                <strong>−{money(discount)}</strong>
+              </div>
+            )}
             <div className="summary-row"><span>Delivery Fee</span><strong>{money(delivery)}</strong></div>
-            <div className="summary-total"><span>Total</span><strong>{money(subtotal + delivery)}</strong></div>
+            <div className="summary-total"><span>Total</span><strong>{money(total)}</strong></div>
             <button className="place-order-btn" type="button" disabled={!items.length || submitting} onClick={placeOrder}>
               {submitting ? "Processing..." : <>Place Order <i className="fa-solid fa-check" /></>}
             </button>

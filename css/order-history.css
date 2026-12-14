@@ -123,6 +123,11 @@
     background: rgba(127, 201, 255, .12);
 }
 
+.status-badge.ready {
+    color: #d8b4fe;
+    background: rgba(168, 85, 247, .16);
+}
+
 .status-badge.cancelled {
     color: #ff8585;
     background: rgba(255, 133, 133, .12);

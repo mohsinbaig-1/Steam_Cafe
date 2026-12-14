@@ -9,6 +9,10 @@
  * =============================================================
  */
 
+if (!process.env.JWT_SECRET) {
+  process.env.JWT_SECRET = "jest-test-secret-do-not-use-in-production";
+}
+
 const request = require("supertest");
 const { app } = require("../server");
 
@@ -58,6 +62,7 @@ describe("FR-01 | User Registration", () => {
     expect(res.status).toBe(201);
     expect(res.body).toHaveProperty("message");
     expect(res.body).toHaveProperty("user");
+    expect(res.body.user.role).toBe("customer");
     expect(res.body.user).not.toHaveProperty("password");
     expect(res.body.user).not.toHaveProperty("passwordHash");
     expect(elapsed).toBeLessThan(PERF_THRESHOLD_MS);
@@ -96,6 +101,7 @@ describe("FR-02 | User Login", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty("token");
+    expect(res.body.user).toHaveProperty("role", "customer");
     expect(typeof res.body.token).toBe("string");
     expect(res.body.token.split(".").length).toBe(3); // JWT = header.payload.sig
     expect(elapsed).toBeLessThan(PERF_THRESHOLD_MS);

@@ -22,12 +22,17 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "10kb" }));
 
+function normalizeRole(role) {
+    return role === "staff" || role === "admin" ? role : "customer";
+}
+
 function safeUser(user) {
     return {
         id: user._id.toString(),
         fullName: user.fullName,
         email: user.email,
-        phone: user.phone
+        phone: user.phone,
+        role: normalizeRole(user.role)
     };
 }
 
@@ -67,13 +72,14 @@ app.post("/api/auth/register", async (req, res, next) => {
             email: value.email,
             phone: value.phone,
             passwordHash,
+            role: "customer",
             createdAt: new Date(),
             updatedAt: new Date()
         });
 
         res.status(201).json({
             message: "Account created successfully.",
-            user: safeUser({ _id: result.insertedId, ...value })
+            user: safeUser({ _id: result.insertedId, ...value, role: "customer" })
         });
     } catch (error) {
         if (error && error.code === 11000) {
@@ -101,7 +107,7 @@ app.post("/api/auth/login", async (req, res, next) => {
             throw error;
         }
 
-        const role = user.role === "staff" || user.role === "admin" ? user.role : "customer";
+        const role = normalizeRole(user.role);
         const token = jwt.sign({ sub: user._id.toString(), email: user.email, role }, config.jwtSecret, {
             expiresIn: config.jwtExpiresIn
         });

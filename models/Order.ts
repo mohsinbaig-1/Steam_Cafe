@@ -30,6 +30,8 @@ const orderSchema = new Schema(
     idempotencyKey: { type: String, required: true },
     items: { type: [orderItemSchema], required: true },
     subtotal: { type: Number, required: true, min: 0 },
+    discount: { type: Number, default: 0, min: 0 },
+    appliedDeals: { type: [String], default: [] },
     deliveryFee: { type: Number, required: true, min: 0 },
     total: { type: Number, required: true, min: 0 },
     fulfillment: { type: fulfillmentSchema, required: true },

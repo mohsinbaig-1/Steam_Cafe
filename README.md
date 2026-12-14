@@ -42,6 +42,8 @@ Open <http://localhost:3000>. Production verification and serving use:
 
 ```bash
 npm run lint
+npm test
+npm --prefix services/auth-service test
 npm run build
 npm run start
 ```
@@ -71,5 +73,7 @@ authentication service.
 
 The versioned REST API uses `MONGODB_URI` and `MONGODB_DB_NAME`.
 Order creation (`POST /api/v1/orders`) uses a MongoDB transaction so inventory decrement
-and order creation succeed or fail together. Order history (`GET /api/v1/orders`) fetches
-all orders placed by the authenticated user.
+and order creation succeed or fail together, and automatically applies curated bundle
+discounts (`lib/deals.ts`). Order history (`GET /api/v1/orders`) fetches all orders
+placed by the authenticated user (or all orders for `staff`/`admin`), and `/admin`
+provides live Order, Inventory, and Menu management. Delivery fee defaults to Rs. 100.

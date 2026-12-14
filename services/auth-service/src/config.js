@@ -17,7 +17,7 @@ function getConfig() {
         databaseName: process.env.MONGODB_DB_NAME || "steam_cafe",
         jwtSecret: requiredSecret(process.env.JWT_SECRET),
         jwtExpiresIn: process.env.JWT_EXPIRES_IN || "1h",
-        frontendOrigins: (process.env.FRONTEND_ORIGINS || "http://localhost:5500,http://127.0.0.1:5500")
+        frontendOrigins: (process.env.FRONTEND_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000")
             .split(",")
             .map(origin => origin.trim())
             .filter(Boolean)

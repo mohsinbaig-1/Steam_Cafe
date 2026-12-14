@@ -11,15 +11,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const req = createRequire(import.meta.url);
 
-// Load .env.local
-for (const line of fs.readFileSync(path.join(rootDir, ".env.local"), "utf8").split(/\r?\n/)) {
-  const m = line.match(/^([^#=]+)=(.*)$/);
-  if (m) process.env[m[1].trim()] = m[2].trim();
+// Load .env.local or .env if present
+for (const envName of [".env.local", ".env"]) {
+  const envFile = path.join(rootDir, envName);
+  if (fs.existsSync(envFile)) {
+    for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+      const m = line.match(/^([^#=]+)=(.*)$/);
+      if (m && !process.env[m[1].trim()]) process.env[m[1].trim()] = m[2].trim();
+    }
+  }
 }
 
 const mongoose = req(path.join(rootDir, "node_modules/mongoose"));
 
-await mongoose.connect(process.env.MONGODB_URI, {
+await mongoose.connect(process.env.MONGODB_URI || "mongodb://localhost:27017/steam_cafe", {
   dbName: process.env.MONGODB_DB_NAME ?? "steam_cafe",
   serverSelectionTimeoutMS: 5000
 });
@@ -72,7 +77,7 @@ for (const p of products) {
   if (r.upsertedCount > 0 || r.modifiedCount > 0) seeded++;
 
   // Upsert inventory — always ensure at least 100 stock
-  const inv = await db.collection("inventories").updateOne(
+  const inv = await db.collection("inventory").updateOne(
     { productId: p.id },
     { $max: { availableQuantity: 100 } },   // only increase, never decrease
     { upsert: true }
@@ -85,7 +90,7 @@ console.log(`✅ Inventory seeded/updated: ${inventorySeeded} / ${products.lengt
 
 // Final check
 const totalProducts = await db.collection("products").countDocuments({ available: true });
-const totalInventory = await db.collection("inventories").countDocuments({ availableQuantity: { $gt: 0 } });
+const totalInventory = await db.collection("inventory").countDocuments({ availableQuantity: { $gt: 0 } });
 console.log(`\n📊 Final state:`);
 console.log(`   Available products: ${totalProducts}`);
 console.log(`   In-stock inventory: ${totalInventory}`);
