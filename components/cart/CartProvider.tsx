@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { CartItem, Product } from "@/types";
 import { itemCount, readCart, saveCart, subtotal as calcSubtotal } from "@/lib/cart";
-import { calculateDealSummary } from "@/lib/deals";
+import { calculateOrderPricing } from "@/lib/deals";
 
 type CartContextValue = {
   items: CartItem[];
@@ -13,12 +13,49 @@ type CartContextValue = {
   appliedDeals: string[];
   add: (product: Product) => void;
   addItems: (entries: Array<{ product: Product; quantity: number }>) => void;
+  addMany: (entries: Array<{ product: Product; quantity: number }>) => void;
   change: (id: number, amount: number) => void;
   remove: (id: number) => void;
   clear: () => void;
 };
 
 const CartContext = createContext<CartContextValue | null>(null);
+
+function appendProductToCart(prev: CartItem[], product: Product, quantityToAdd = 1): CartItem[] {
+  const maxQty =
+    typeof product.availableQuantity === "number"
+      ? product.availableQuantity
+      : typeof product.stock === "number"
+        ? product.stock
+        : Infinity;
+  if (product.available === false || product.inStock === false || maxQty <= 0) {
+    return prev;
+  }
+
+  const existing = prev.find((item) => item.id === product.id);
+  const currentQty = existing?.quantity ?? 0;
+  const nextQty = Math.min(maxQty, currentQty + quantityToAdd);
+  if (nextQty <= currentQty) {
+    return prev;
+  }
+
+  if (existing) {
+    return prev.map((item) =>
+      item.id === product.id ? { ...item, quantity: nextQty } : item
+    );
+  }
+
+  return [
+    ...prev,
+    {
+      id: product.id,
+      name: product.name,
+      price: product.price,
+      emoji: product.emoji,
+      quantity: nextQty
+    }
+  ];
+}
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
@@ -35,45 +72,23 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const add = useCallback(
-    (product: Product) => {
+    (product: Product) => updateCart((prev) => appendProductToCart(prev, product)),
+    [updateCart]
+  );
+
+  const addMany = useCallback(
+    (entries: Array<{ product: Product; quantity: number }>) => {
       updateCart((prev) => {
-        const existing = prev.find((item) => item.id === product.id);
-        return existing
-          ? prev.map((item) =>
-              item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-            )
-          : [...prev, { id: product.id, name: product.name, price: product.price, emoji: product.emoji, quantity: 1 }];
+        return entries.reduce(
+          (next, entry) => appendProductToCart(next, entry.product, entry.quantity),
+          prev
+        );
       });
     },
     [updateCart]
   );
 
-  const addItems = useCallback(
-    (entries: Array<{ product: Product; quantity: number }>) => {
-      updateCart((prev) => {
-        let next = [...prev];
-        for (const { product, quantity } of entries) {
-          if (quantity <= 0) continue;
-          const existing = next.find((item) => item.id === product.id);
-          if (existing) {
-            next = next.map((item) =>
-              item.id === product.id ? { ...item, quantity: item.quantity + quantity } : item
-            );
-          } else {
-            next.push({
-              id: product.id,
-              name: product.name,
-              price: product.price,
-              emoji: product.emoji,
-              quantity
-            });
-          }
-        }
-        return next;
-      });
-    },
-    [updateCart]
-  );
+  const addItems = addMany;
 
   const change = useCallback(
     (id: number, amount: number) => {
@@ -99,23 +114,25 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(() => {
     const subtotalValue = calcSubtotal(items);
-    const dealSummary = calculateDealSummary(
-      items.map((item) => ({ productId: item.id, quantity: item.quantity, unitPrice: item.price }))
+    const pricing = calculateOrderPricing(
+      items.map((item) => ({ productId: item.id, quantity: item.quantity, unitPrice: item.price })),
+      "pickup",
+      0
     );
-    const discount = Math.min(subtotalValue, dealSummary.discount);
     return {
       items,
       count: itemCount(items),
       subtotal: subtotalValue,
-      discount,
-      appliedDeals: dealSummary.appliedDeals,
+      discount: pricing.bundleDiscount,
+      appliedDeals: pricing.appliedBundles.map(({ title }) => title),
       add,
       addItems,
+      addMany,
       change,
       remove,
       clear
     };
-  }, [items, add, addItems, change, remove, clear]);
+  }, [items, add, addItems, addMany, change, remove, clear]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

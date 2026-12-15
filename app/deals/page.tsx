@@ -1,50 +1,43 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useCart } from "@/components/cart/CartProvider";
-import { DEALS, getDealRegularPrice } from "@/lib/deals";
-import { getProduct, products as defaultProducts } from "@/lib/products";
 import { money } from "@/lib/cart";
-import type { Deal, Product } from "@/types";
+import { DEAL_BUNDLES, PROMO_CODES, type DealBundle } from "@/lib/deals";
+import { getProduct } from "@/lib/products";
+import type { Product } from "@/types";
 
 export default function DealsPage() {
-  const { addItems } = useCart();
-  const [catalog, setCatalog] = useState<Product[]>(defaultProducts);
+  const { addMany } = useCart();
   const [addedDealId, setAddedDealId] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/v1/products")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: unknown) => {
-        if (!cancelled && Array.isArray(data) && data.length > 0) {
-          setCatalog(data as Product[]);
-        }
-      })
-      .catch(() => {
-        // Fallback to static products
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const productMap = new Map(catalog.map((p) => [p.id, p]));
-
-  const addDealToCart = (deal: Deal) => {
-    const entries = deal.items
-      .map((item) => {
-        const product = productMap.get(item.productId) ?? getProduct(item.productId);
-        return product ? { product, quantity: item.quantity } : null;
-      })
-      .filter((entry): entry is { product: Product; quantity: number } => Boolean(entry));
-
-    if (entries.length > 0) {
-      addItems(entries);
-      setAddedDealId(deal.id);
-      window.setTimeout(() => setAddedDealId(null), 1500);
+  const handleAddDeal = (bundle: DealBundle) => {
+    const entries: Array<{ product: Product; quantity: number }> = [];
+    for (const item of bundle.items) {
+      const product = getProduct(item.productId);
+      if (product) {
+        entries.push({ product, quantity: item.quantity });
+      }
     }
+    if (entries.length > 0) {
+      addMany(entries);
+      setAddedDealId(bundle.id);
+      window.setTimeout(() => {
+        setAddedDealId((curr) => (curr === bundle.id ? null : curr));
+      }, 2000);
+    }
+  };
+
+  const handleCopyCode = (code: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    setCopiedCode(code);
+    window.setTimeout(() => {
+      setCopiedCode((curr) => (curr === code ? null : curr));
+    }, 1800);
   };
 
   return (
@@ -52,62 +45,133 @@ export default function DealsPage() {
       <section className="menu-hero">
         <div className="container">
           <p className="section-label">STEAM CAFE DEALS</p>
-          <h1>More flavour, <span>better value.</span></h1>
-          <p>Enjoy curated bundles made for sharing. Bundle discounts are automatically applied in your cart and checkout.</p>
+          <h1>
+            More flavour, <span>better value.</span>
+          </h1>
+          <p>
+            Enjoy curated bundles made for sharing. Bundle discounts are automatically applied at
+            checkout!
+          </p>
         </div>
       </section>
+
       <section className="section">
         <div className="container" style={{ display: "grid", gap: "24px" }}>
-          {DEALS.map((deal) => {
-            const regularPrice = getDealRegularPrice(
-              deal,
-              new Map(catalog.map((p) => [p.id, p.price]))
-            );
-            const savings = Math.max(0, regularPrice - deal.dealPrice);
-            const isAdded = addedDealId === deal.id;
-
+          {DEAL_BUNDLES.map((bundle) => {
+            const savings = bundle.originalPrice - bundle.bundlePrice;
+            const isAdded = addedDealId === bundle.id;
             return (
-              <div className="deal-banner" key={deal.id}>
+              <div className="deal-banner" key={bundle.id}>
                 <div>
-                  <p className="section-label">{deal.badge}</p>
-                  <h2>{deal.name}</h2>
-                  <p>{deal.description}</p>
+                  <p className="section-label">{bundle.tag}</p>
+                  <h2>{bundle.title}</h2>
+                  <p>{bundle.description}</p>
                   <div style={{ display: "flex", alignItems: "baseline", gap: "12px", marginBottom: "18px", flexWrap: "wrap" }}>
-                    <strong>{money(deal.dealPrice)}</strong>
-                    {savings > 0 && (
-                      <>
-                        <span style={{ textDecoration: "line-through", color: "#888", fontSize: "0.95rem" }}>
-                          {money(regularPrice)}
-                        </span>
-                        <span style={{ background: "rgba(34, 197, 94, 0.16)", color: "#4ade80", padding: "3px 10px", borderRadius: "999px", fontSize: "0.8rem", fontWeight: 700 }}>
-                          Save {money(savings)}
-                        </span>
-                      </>
-                    )}
+                    <strong style={{ fontSize: "1.6rem", color: "#f5a623" }}>
+                      {money(bundle.bundlePrice)}
+                    </strong>
+                    <span style={{ textDecoration: "line-through", color: "#888", fontSize: "0.95rem" }}>
+                      {money(bundle.originalPrice)}
+                    </span>
+                    <span
+                      style={{
+                        background: "rgba(34, 197, 94, 0.16)",
+                        color: "#86efac",
+                        padding: "4px 10px",
+                        borderRadius: "999px",
+                        fontSize: "0.78rem",
+                        fontWeight: 700
+                      }}
+                    >
+                      Save {money(savings)}
+                    </span>
                   </div>
                   <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center" }}>
                     <button
                       className="btn btn-primary"
                       type="button"
-                      onClick={() => addDealToCart(deal)}
+                      onClick={() => handleAddDeal(bundle)}
                     >
                       {isAdded ? (
-                        <>Added to Cart <i className="fa-solid fa-check" /></>
+                        <>
+                          Added to Cart <i className="fa-solid fa-check" />
+                        </>
                       ) : (
-                        <>Add Deal to Cart <i className="fa-solid fa-plus" /></>
+                        <>
+                          Add Deal to Cart <i className="fa-solid fa-plus" />
+                        </>
                       )}
                     </button>
                     {isAdded && (
-                      <Link href="/cart" className="btn btn-outline">
-                        View Cart <i className="fa-solid fa-arrow-right" />
+                      <Link href="/checkout" className="btn btn-outline">
+                        Go to Checkout <i className="fa-solid fa-arrow-right" />
                       </Link>
                     )}
                   </div>
                 </div>
-                <div className="deal-emoji" aria-hidden="true">{deal.emoji}</div>
+                <div className="deal-emoji" aria-hidden="true">
+                  {bundle.emoji}
+                </div>
               </div>
             );
           })}
+        </div>
+      </section>
+
+      <section className="section" style={{ paddingTop: 0 }}>
+        <div className="container">
+          <div style={{ marginBottom: "20px" }}>
+            <p className="section-label">PROMO CODES</p>
+            <h2>Extra savings at checkout</h2>
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+              gap: "16px"
+            }}
+          >
+            {Object.values(PROMO_CODES).map((promo) => (
+              <div
+                key={promo.code}
+                style={{
+                  background: "#141414",
+                  border: "1px dashed rgba(245, 166, 35, 0.45)",
+                  borderRadius: "14px",
+                  padding: "18px",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: "12px"
+                }}
+              >
+                <div>
+                  <strong style={{ fontFamily: "monospace", fontSize: "1.15rem", color: "#f5a623" }}>
+                    {promo.code}
+                  </strong>
+                  <p style={{ color: "#bbb", fontSize: "0.88rem", margin: "6px 0 0" }}>
+                    {promo.description}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCode(promo.code)}
+                  style={{
+                    alignSelf: "flex-start",
+                    background: "#1f1f1f",
+                    color: "#fff",
+                    border: "1px solid rgba(255,255,255,0.14)",
+                    padding: "7px 12px",
+                    borderRadius: "8px",
+                    fontSize: "0.8rem",
+                    cursor: "pointer"
+                  }}
+                >
+                  {copiedCode === promo.code ? "Copied!" : "Copy Code"}
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
     </main>

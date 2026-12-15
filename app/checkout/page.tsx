@@ -1,37 +1,46 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/components/cart/CartProvider";
 import { DELIVERY_FEE, money } from "@/lib/cart";
+import { calculateOrderPricing } from "@/lib/deals";
 import { saveOrder } from "@/lib/orders";
 import { isValidPhone } from "@/lib/validation";
 import { Fulfillment } from "@/types";
 
-function createIdempotencyKey() {
-  return `order_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-}
-
 export default function CheckoutPage() {
-  const { items, subtotal, discount, appliedDeals, clear } = useCart();
+  const { items, subtotal, clear } = useCart();
   const router = useRouter();
   const [method, setMethod] = useState<"delivery" | "pickup">("delivery");
   const [payment, setPayment] = useState<"cash" | "card">("cash");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [details, setDetails] = useState({ name: "", phone: "", address: "", city: "", area: "", branch: "main", notes: "" });
+  const [details, setDetails] = useState({
+    name: "",
+    phone: "",
+    address: "",
+    city: "",
+    area: "",
+    branch: "main",
+    notes: ""
+  });
 
-  const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
-  const cartSignature = useMemo(
-    () => items.map((item) => `${item.id}:${item.quantity}`).join("|"),
-    [items]
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState("");
+  const [promoFeedback, setPromoFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
   );
+  const [validatingPromo, setValidatingPromo] = useState(false);
 
-  useEffect(() => {
-    idempotencyKeyRef.current = createIdempotencyKey();
-  }, [cartSignature, method]);
+  const [cardDetails, setCardDetails] = useState({
+    holderName: "",
+    cardNumber: "",
+    expiry: "",
+    cvc: ""
+  });
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -47,6 +56,10 @@ export default function CheckoutPage() {
             name: current.name || user.fullName || "",
             phone: current.phone || user.phone || ""
           }));
+          setCardDetails((current) => ({
+            ...current,
+            holderName: current.holderName || user.fullName || ""
+          }));
         }
       } catch {
         // ignore parse error
@@ -54,42 +67,118 @@ export default function CheckoutPage() {
     }
   }, []);
 
+  const pricing = useMemo(
+    () =>
+      calculateOrderPricing(
+        items.map((item) => ({
+          productId: item.id,
+          unitPrice: item.price,
+          quantity: item.quantity
+        })),
+        method,
+        DELIVERY_FEE,
+        appliedPromo
+      ),
+    [items, method, appliedPromo]
+  );
+
   const update = (key: keyof typeof details, value: string) =>
     setDetails((current) => ({ ...current, [key]: value }));
 
-  const delivery = method === "delivery" && subtotal > 0 ? DELIVERY_FEE : 0;
-  const total = Math.max(0, subtotal - discount + delivery);
+  const applyPromoCode = async () => {
+    const code = promoInput.trim().toUpperCase();
+    if (!code) {
+      setAppliedPromo("");
+      setPromoFeedback(null);
+      return;
+    }
+    if (!items.length) {
+      setPromoFeedback({ type: "err", text: "Add items to your cart first." });
+      return;
+    }
+
+    setValidatingPromo(true);
+    setPromoFeedback(null);
+    try {
+      const res = await fetch("/api/v1/promo/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
+          fulfillmentType: method,
+          promoCode: code
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Invalid promo code.");
+      }
+      setAppliedPromo(data.promoCode || code);
+      setPromoFeedback({
+        type: "ok",
+        text: `Applied ${data.promoCode || code} (-${money(data.promoDiscount || 0)})`
+      });
+    } catch (err) {
+      setAppliedPromo("");
+      setPromoFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not apply promo code."
+      });
+    } finally {
+      setValidatingPromo(false);
+    }
+  };
+
+  const removePromoCode = () => {
+    setPromoInput("");
+    setAppliedPromo("");
+    setPromoFeedback(null);
+  };
 
   const placeOrder = async () => {
     if (!items.length) {
       setMessage("Your cart is empty.");
       return;
     }
-
-    if (payment === "card") {
-      setMessage("Online card payment is not connected yet. Please choose Cash on delivery / pickup.");
+    if (
+      method === "delivery" &&
+      (!details.name ||
+        !details.phone ||
+        !details.address ||
+        !details.city ||
+        !isValidPhone(details.phone))
+    ) {
+      setMessage("Please provide valid delivery information and a valid Pakistani phone number.");
       return;
     }
 
-    if (!details.name.trim() || !details.phone.trim() || !isValidPhone(details.phone.trim())) {
-      setMessage("Please provide your name and a valid Pakistani phone number (e.g. 03XX XXXXXXX).");
-      return;
-    }
-
-    if (method === "delivery" && (!details.address.trim() || !details.city.trim())) {
-      setMessage("Please provide a valid delivery address and city.");
-      return;
-    }
-
-    const token = typeof window !== "undefined" ? window.sessionStorage.getItem("steamCafeAuthToken") : null;
+    const token =
+      typeof window !== "undefined" ? window.sessionStorage.getItem("steamCafeAuthToken") : null;
     if (!token) {
       setMessage("Please log in first so your order can be saved to your account and database.");
       window.setTimeout(() => router.push("/login?redirect=/checkout"), 1200);
       return;
     }
 
+    if (payment === "card") {
+      const digits = cardDetails.cardNumber.replace(/\D/g, "");
+      if (
+        !cardDetails.holderName.trim() ||
+        digits.length < 13 ||
+        !/^\d{2}\/\d{2,4}$/.test(cardDetails.expiry.trim()) ||
+        !/^\d{3,4}$/.test(cardDetails.cvc.trim())
+      ) {
+        setMessage("Please enter valid cardholder name, card number, MM/YY expiry, and CVC.");
+        return;
+      }
+    }
+
     setSubmitting(true);
-    setMessage("Submitting order to Steam Cafe...");
+    setMessage(
+      payment === "card"
+        ? "Authorizing card payment..."
+        : "Submitting order to Steam Cafe..."
+    );
 
     const fulfillment: Fulfillment =
       method === "delivery"
@@ -101,25 +190,48 @@ export default function CheckoutPage() {
             city: details.city.trim(),
             area: details.area.trim()
           }
-        : {
-            type: "pickup",
-            branch: details.branch,
-            name: details.name.trim(),
-            phone: details.phone.trim()
-          };
+        : { type: "pickup", branch: details.branch };
+
+    const idempotencyKey = `order_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
     try {
+      let paymentIntentId = "";
+
+      if (payment === "card") {
+        const payRes = await fetch("/api/v1/payments/create-intent", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
+            fulfillmentType: method,
+            promoCode: appliedPromo,
+            card: cardDetails
+          })
+        });
+        const payData = await payRes.json().catch(() => ({}));
+        if (!payRes.ok) {
+          throw new Error(payData.error || "Card payment authorization failed.");
+        }
+        paymentIntentId = payData.paymentIntentId || "";
+        setMessage("Payment verified! Finalizing your order...");
+      }
+
       const response = await fetch("/api/v1/orders", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`,
-          "Idempotency-Key": idempotencyKeyRef.current
+          Authorization: `Bearer ${token}`,
+          "Idempotency-Key": idempotencyKey
         },
         body: JSON.stringify({
           items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
           fulfillment,
           paymentMethod: payment,
+          promoCode: appliedPromo,
+          paymentIntentId,
           notes: details.notes.trim()
         })
       });
@@ -130,26 +242,29 @@ export default function CheckoutPage() {
         throw new Error(data.error || "Failed to place order in database. Please check your connection.");
       }
 
-      const createdId = String(data._id || data.id || `SC-${Date.now()}`);
+      const createdId = data._id || data.id || `SC-${Date.now()}`;
       saveOrder({
-        id: createdId,
+        id: String(createdId),
         items,
-        subtotal: data.subtotal ?? subtotal,
-        discount: data.discount ?? discount,
-        appliedDeals: data.appliedDeals ?? appliedDeals,
-        deliveryFee: data.deliveryFee ?? delivery,
-        total: data.total ?? total,
+        subtotal: data.subtotal ?? pricing.subtotal,
+        bundleDiscount: data.bundleDiscount ?? pricing.bundleDiscount,
+        promoDiscount: data.promoDiscount ?? pricing.promoDiscount,
+        discount: data.discount ?? pricing.discount,
+        promoCode: data.promoCode ?? pricing.promoCode,
+        deliveryFee: data.deliveryFee ?? pricing.deliveryFee,
+        total: data.total ?? pricing.total,
         fulfillment,
         paymentMethod: payment,
+        paymentStatus: data.paymentStatus ?? (payment === "card" ? "paid" : "unpaid"),
+        cardLast4: data.cardLast4,
         notes: details.notes.trim(),
         status: data.status || "Pending",
         createdAt: data.createdAt || new Date().toISOString()
       });
 
       clear();
-      idempotencyKeyRef.current = createIdempotencyKey();
       setMessage("Order placed and saved to database successfully!");
-      window.setTimeout(() => router.push(`/order-success?orderId=${encodeURIComponent(createdId)}`), 800);
+      window.setTimeout(() => router.push("/order-success"), 800);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "An error occurred while placing order.");
     } finally {
@@ -170,14 +285,23 @@ export default function CheckoutPage() {
         <div className="checkout-container">
           <section className="checkout-form">
             {!isLoggedIn && (
-              <div className="checkout-card" style={{ borderLeft: "4px solid #f59e0b", background: "#fffbeb", padding: "16px" }}>
+              <div
+                className="checkout-card"
+                style={{ borderLeft: "4px solid #f59e0b", background: "#fffbeb", padding: "16px" }}
+              >
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", color: "#92400e" }}>
                   <i className="fa-solid fa-circle-info" style={{ fontSize: "1.4rem" }} />
                   <div>
-                    <strong style={{ display: "block", fontSize: "1rem" }}>Please log in to complete checkout</strong>
+                    <strong style={{ display: "block", fontSize: "1rem" }}>
+                      Please log in to complete checkout
+                    </strong>
                     <p style={{ margin: "4px 0 0", fontSize: "0.88rem", color: "#78350f" }}>
-                      You need to be logged in so your order is saved into the database and your order history.{" "}
-                      <Link href="/login?redirect=/checkout" style={{ textDecoration: "underline", fontWeight: 700, color: "#b45309" }}>
+                      You need to be logged in so your order is saved into the database and your
+                      order history.{" "}
+                      <Link
+                        href="/login?redirect=/checkout"
+                        style={{ textDecoration: "underline", fontWeight: 700, color: "#b45309" }}
+                      >
                         Click here to Log in / Register
                       </Link>
                     </p>
@@ -188,17 +312,33 @@ export default function CheckoutPage() {
 
             <div className="checkout-card">
               <div className="card-heading">
-                <div className="heading-icon"><i className="fa-solid fa-truck" /></div>
-                <div><span className="section-tag">FULFILLMENT</span><h2>Order Method</h2></div>
+                <div className="heading-icon">
+                  <i className="fa-solid fa-truck" />
+                </div>
+                <div>
+                  <span className="section-tag">FULFILLMENT</span>
+                  <h2>Order Method</h2>
+                </div>
               </div>
               <div className="method-options">
                 {(["delivery", "pickup"] as const).map((value) => (
                   <label className={`method-option ${method === value ? "active" : ""}`} key={value}>
-                    <input type="radio" name="order-method" checked={method === value} onChange={() => setMethod(value)} />
-                    <div className="method-icon"><i className={`fa-solid ${value === "delivery" ? "fa-motorcycle" : "fa-store"}`} /></div>
+                    <input
+                      type="radio"
+                      name="order-method"
+                      checked={method === value}
+                      onChange={() => setMethod(value)}
+                    />
+                    <div className="method-icon">
+                      <i className={`fa-solid ${value === "delivery" ? "fa-motorcycle" : "fa-store"}`} />
+                    </div>
                     <div className="method-content">
                       <strong>{value === "delivery" ? "Delivery" : "Pickup"}</strong>
-                      <span>{value === "delivery" ? "Get your order delivered to your address." : "Pick up your order from a Steam Cafe branch."}</span>
+                      <span>
+                        {value === "delivery"
+                          ? "Get your order delivered to your address."
+                          : "Pick up your order from a Steam Cafe branch."}
+                      </span>
                     </div>
                     <i className="fa-solid fa-circle-check method-check" />
                   </label>
@@ -209,17 +349,44 @@ export default function CheckoutPage() {
             {method === "delivery" ? (
               <div className="checkout-card">
                 <div className="card-heading">
-                  <div className="heading-icon"><i className="fa-solid fa-location-dot" /></div>
-                  <div><span className="section-tag">DELIVERY</span><h2>Delivery Information</h2></div>
+                  <div className="heading-icon">
+                    <i className="fa-solid fa-location-dot" />
+                  </div>
+                  <div>
+                    <span className="section-tag">DELIVERY</span>
+                    <h2>Delivery Information</h2>
+                  </div>
                 </div>
                 <div className="form-grid">
-                  {([["name", "Full Name", "Enter your full name"], ["phone", "Phone Number", "03XX XXXXXXX"], ["address", "Delivery Address", "House number, street, area..."], ["city", "City", "Your city"], ["area", "Area", "Your area"]] as const).map(([key, label, placeholder]) => (
-                    <div className={`form-group ${key === "address" ? "full-width" : ""}`} key={key}>
+                  {(
+                    [
+                      ["name", "Full Name", "Enter your full name"],
+                      ["phone", "Phone Number", "03XX XXXXXXX"],
+                      ["address", "Delivery Address", "House number, street, area..."],
+                      ["city", "City", "Your city"],
+                      ["area", "Area", "Your area"]
+                    ] as const
+                  ).map(([key, label, placeholder]) => (
+                    <div
+                      className={`form-group ${key === "address" ? "full-width" : ""}`}
+                      key={key}
+                    >
                       <label htmlFor={key}>{label}</label>
                       {key === "address" ? (
-                        <textarea id={key} rows={3} value={details[key]} onChange={(event) => update(key, event.target.value)} placeholder={placeholder} />
+                        <textarea
+                          id={key}
+                          rows={3}
+                          value={details[key]}
+                          onChange={(event) => update(key, event.target.value)}
+                          placeholder={placeholder}
+                        />
                       ) : (
-                        <input id={key} value={details[key]} onChange={(event) => update(key, event.target.value)} placeholder={placeholder} />
+                        <input
+                          id={key}
+                          value={details[key]}
+                          onChange={(event) => update(key, event.target.value)}
+                          placeholder={placeholder}
+                        />
                       )}
                     </div>
                   ))}
@@ -228,24 +395,33 @@ export default function CheckoutPage() {
             ) : (
               <div className="checkout-card">
                 <div className="card-heading">
-                  <div className="heading-icon"><i className="fa-solid fa-store" /></div>
-                  <div><span className="section-tag">PICKUP</span><h2>Pickup Contact &amp; Branch</h2></div>
-                </div>
-                <div className="form-grid" style={{ marginBottom: "18px" }}>
-                  <div className="form-group">
-                    <label htmlFor="pickup-name">Full Name</label>
-                    <input id="pickup-name" value={details.name} onChange={(event) => update("name", event.target.value)} placeholder="Enter your full name" />
+                  <div className="heading-icon">
+                    <i className="fa-solid fa-store" />
                   </div>
-                  <div className="form-group">
-                    <label htmlFor="pickup-phone">Phone Number</label>
-                    <input id="pickup-phone" value={details.phone} onChange={(event) => update("phone", event.target.value)} placeholder="03XX XXXXXXX" />
+                  <div>
+                    <span className="section-tag">PICKUP</span>
+                    <h2>Select a branch</h2>
                   </div>
                 </div>
                 <div className="branch-options">
-                  {[["main", "Steam Cafe - Main Branch", "Open today · 11:00 AM – 11:00 PM"], ["mall", "Steam Cafe - Mall Branch", "Open today · 11:00 AM – 12:00 AM"]].map(([value, label, text]) => (
-                    <label className={`branch-option ${details.branch === value ? "active" : ""}`} key={value}>
-                      <input type="radio" name="branch" checked={details.branch === value} onChange={() => update("branch", value)} />
-                      <div><strong>{label}</strong><span>{text}</span></div>
+                  {[
+                    ["main", "Steam Cafe - Main Branch", "Open today · 11:00 AM – 11:00 PM"],
+                    ["mall", "Steam Cafe - Mall Branch", "Open today · 11:00 AM – 12:00 AM"]
+                  ].map(([value, label, text]) => (
+                    <label
+                      className={`branch-option ${details.branch === value ? "active" : ""}`}
+                      key={value}
+                    >
+                      <input
+                        type="radio"
+                        name="branch"
+                        checked={details.branch === value}
+                        onChange={() => update("branch", value)}
+                      />
+                      <div>
+                        <strong>{label}</strong>
+                        <span>{text}</span>
+                      </div>
                       <i className="fa-solid fa-circle-check" />
                     </label>
                   ))}
@@ -255,33 +431,115 @@ export default function CheckoutPage() {
 
             <div className="checkout-card">
               <div className="card-heading">
-                <div className="heading-icon"><i className="fa-solid fa-credit-card" /></div>
-                <div><span className="section-tag">PAYMENT</span><h2>Payment method</h2></div>
+                <div className="heading-icon">
+                  <i className="fa-solid fa-credit-card" />
+                </div>
+                <div>
+                  <span className="section-tag">PAYMENT</span>
+                  <h2>Payment method</h2>
+                </div>
               </div>
               <div className="payment-options">
-                <label className={`payment-option ${payment === "cash" ? "active" : ""}`}>
-                  <input type="radio" name="payment" checked={payment === "cash"} onChange={() => setPayment("cash")} />
-                  <i className="fa-solid fa-money-bill" />
-                  <div><strong>Cash on delivery / pickup</strong><span>Pay when your order is ready.</span></div>
-                </label>
-                <label
-                  className={`payment-option ${payment === "card" ? "active" : ""}`}
-                  style={{ opacity: 0.55, cursor: "not-allowed" }}
-                >
-                  <input type="radio" name="payment" disabled checked={payment === "card"} onChange={() => setPayment("card")} />
-                  <i className="fa-solid fa-credit-card" />
-                  <div><strong>Card payment (Coming Soon)</strong><span>Online payment integration is not connected yet.</span></div>
-                </label>
+                {(
+                  [
+                    ["cash", "Cash on delivery / pickup", "Pay when your order is ready."],
+                    ["card", "Card payment (Instant Verification)", "Pay securely by debit or credit card."]
+                  ] as const
+                ).map(([value, label, text]) => (
+                  <label className={`payment-option ${payment === value ? "active" : ""}`} key={value}>
+                    <input
+                      type="radio"
+                      name="payment"
+                      checked={payment === value}
+                      onChange={() => setPayment(value)}
+                    />
+                    <i className={`fa-solid ${value === "cash" ? "fa-money-bill" : "fa-credit-card"}`} />
+                    <div>
+                      <strong>{label}</strong>
+                      <span>{text}</span>
+                    </div>
+                  </label>
+                ))}
               </div>
+
+              {payment === "card" && (
+                <div className="card-payment-fields">
+                  <div className="form-grid">
+                    <div className="form-group full-width">
+                      <label htmlFor="card-holder">Cardholder Name</label>
+                      <input
+                        id="card-holder"
+                        value={cardDetails.holderName}
+                        onChange={(e) =>
+                          setCardDetails((c) => ({ ...c, holderName: e.target.value }))
+                        }
+                        placeholder="Name on card"
+                      />
+                    </div>
+                    <div className="form-group full-width">
+                      <label htmlFor="card-number">Card Number</label>
+                      <input
+                        id="card-number"
+                        inputMode="numeric"
+                        maxLength={23}
+                        value={cardDetails.cardNumber}
+                        onChange={(e) =>
+                          setCardDetails((c) => ({ ...c, cardNumber: e.target.value }))
+                        }
+                        placeholder="4242 4242 4242 4242"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="card-expiry">Expiry (MM/YY)</label>
+                      <input
+                        id="card-expiry"
+                        maxLength={7}
+                        value={cardDetails.expiry}
+                        onChange={(e) =>
+                          setCardDetails((c) => ({ ...c, expiry: e.target.value }))
+                        }
+                        placeholder="12/28"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="card-cvc">CVC</label>
+                      <input
+                        id="card-cvc"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={cardDetails.cvc}
+                        onChange={(e) =>
+                          setCardDetails((c) => ({ ...c, cvc: e.target.value }))
+                        }
+                        placeholder="123"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="checkout-card">
               <span className="section-tag">SPECIAL REQUESTS</span>
               <h2>Order notes</h2>
-              <textarea className="order-notes" value={details.notes} onChange={(event) => update("notes", event.target.value)} placeholder="Anything we should know?" />
+              <textarea
+                className="order-notes"
+                value={details.notes}
+                onChange={(event) => update("notes", event.target.value)}
+                placeholder="Anything we should know?"
+              />
             </div>
 
-            {message && <p className={`checkout-message show ${message.includes("successfully") ? "success" : "error"}`} role="status">{message}</p>}
+            {message && (
+              <p
+                className={`checkout-message show ${
+                  message.includes("successfully") ? "success" : "error"
+                }`}
+                role="status"
+              >
+                {message}
+              </p>
+            )}
           </section>
 
           <aside className="checkout-summary">
@@ -296,23 +554,92 @@ export default function CheckoutPage() {
                   <strong>{item.name}</strong>
                   <span>Qty: {item.quantity}</span>
                 </div>
-                <strong className="checkout-item-price">{money(item.price * item.quantity)}</strong>
+                <strong className="checkout-item-price">
+                  {money(item.price * item.quantity)}
+                </strong>
               </div>
             ))}
+
+            <div className="promo-box">
+              <label htmlFor="promo-code-input" className="section-tag">
+                PROMO CODE
+              </label>
+              <div className="promo-input-row">
+                <input
+                  id="promo-code-input"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value)}
+                  placeholder="STEAM10, WELCOME150..."
+                  disabled={Boolean(appliedPromo)}
+                />
+                {appliedPromo ? (
+                  <button type="button" className="promo-btn remove" onClick={removePromoCode}>
+                    Remove
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="promo-btn"
+                    onClick={applyPromoCode}
+                    disabled={validatingPromo || !items.length}
+                  >
+                    {validatingPromo ? "..." : "Apply"}
+                  </button>
+                )}
+              </div>
+              {promoFeedback && (
+                <p className={`promo-feedback ${promoFeedback.type}`}>
+                  {promoFeedback.text}
+                </p>
+              )}
+            </div>
+
             <div className="summary-divider" />
-            <div className="summary-row"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>
-            {discount > 0 && (
-              <div className="summary-row" style={{ color: "#4ade80" }}>
-                <span>Deal Discount ({appliedDeals.join(", ")})</span>
-                <strong>−{money(discount)}</strong>
+            <div className="summary-row">
+              <span>Subtotal</span>
+              <strong>{money(subtotal)}</strong>
+            </div>
+            {pricing.bundleDiscount > 0 && (
+              <div className="summary-row discount-row">
+                <span>
+                  Bundle Deal (
+                  {pricing.appliedBundles.map((b) => b.title).join(", ")})
+                </span>
+                <strong>-{money(pricing.bundleDiscount)}</strong>
               </div>
             )}
-            <div className="summary-row"><span>Delivery Fee</span><strong>{money(delivery)}</strong></div>
-            <div className="summary-total"><span>Total</span><strong>{money(total)}</strong></div>
-            <button className="place-order-btn" type="button" disabled={!items.length || submitting} onClick={placeOrder}>
-              {submitting ? "Processing..." : <>Place Order <i className="fa-solid fa-check" /></>}
+            {pricing.promoDiscount > 0 && (
+              <div className="summary-row discount-row">
+                <span>Promo ({pricing.promoCode})</span>
+                <strong>-{money(pricing.promoDiscount)}</strong>
+              </div>
+            )}
+            <div className="summary-row">
+              <span>Delivery Fee</span>
+              <strong>{money(pricing.deliveryFee)}</strong>
+            </div>
+            <div className="summary-total">
+              <span>Total</span>
+              <strong>{money(pricing.total)}</strong>
+            </div>
+            <button
+              className="place-order-btn"
+              type="button"
+              disabled={!items.length || submitting}
+              onClick={placeOrder}
+            >
+              {submitting ? (
+                "Processing..."
+              ) : (
+                <>
+                  {payment === "card" ? `Pay ${money(pricing.total)} & Place Order` : "Place Order"}{" "}
+                  <i className="fa-solid fa-check" />
+                </>
+              )}
             </button>
-            <Link href="/cart" className="back-to-cart"><i className="fa-solid fa-arrow-left" /> Back to cart</Link>
+            <Link href="/cart" className="back-to-cart">
+              <i className="fa-solid fa-arrow-left" /> Back to cart
+            </Link>
           </aside>
         </div>
       </section>

@@ -11,6 +11,8 @@ export interface Product {
   description: string;
   available?: boolean;
   stock?: number;
+  availableQuantity?: number;
+  inStock?: boolean;
 }
 
 export interface CartItem {
@@ -46,16 +48,24 @@ export interface Fulfillment {
   branch?: string;
 }
 
+export type PaymentStatus = "unpaid" | "paid" | "refunded";
+
 export interface Order {
   id: string;
   items: CartItem[];
   subtotal: number;
   discount?: number;
   appliedDeals?: string[];
+  bundleDiscount?: number;
+  promoDiscount?: number;
+  promoCode?: string;
   deliveryFee: number;
   total: number;
   fulfillment: Fulfillment;
   paymentMethod: string;
+  paymentStatus?: PaymentStatus;
+  paymentIntentId?: string;
+  cardLast4?: string;
   notes: string;
   status: string;
   createdAt: string;
