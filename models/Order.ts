@@ -33,6 +33,7 @@ const orderSchema = new Schema(
     bundleDiscount: { type: Number, default: 0, min: 0 },
     promoDiscount: { type: Number, default: 0, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
+    appliedDeals: { type: [String], default: [] },
     promoCode: { type: String, default: "", maxlength: 40 },
     deliveryFee: { type: Number, required: true, min: 0 },
     total: { type: Number, required: true, min: 0 },

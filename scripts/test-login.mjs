@@ -9,22 +9,27 @@ import { createRequire } from "module";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 
-// ── 1. Load .env.local ─────────────────────────────────────────────────────
+// ── 1. Load .env.local or .env if present ──────────────────────────────────
 import fs from "fs";
-const envFile = path.join(rootDir, ".env.local");
-for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
-  const m = line.match(/^([^#=]+)=(.*)$/);
-  if (m) process.env[m[1].trim()] = m[2].trim();
+for (const envName of [".env.local", ".env"]) {
+  const envFile = path.join(rootDir, envName);
+  if (fs.existsSync(envFile)) {
+    for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+      const m = line.match(/^([^#=]+)=(.*)$/);
+      if (m && !process.env[m[1].trim()]) process.env[m[1].trim()] = m[2].trim();
+    }
+  }
 }
 
 // ── 2. Check MongoDB connection ────────────────────────────────────────────
-console.log("MONGODB_URI =", process.env.MONGODB_URI);
+const mongoUri = process.env.MONGODB_URI || "mongodb://localhost:27017/steam_cafe";
+console.log("MONGODB_URI =", mongoUri);
 console.log("JWT_SECRET  =", process.env.JWT_SECRET ? "[SET]" : "[MISSING]");
 
 const mongoose = createRequire(import.meta.url)(path.join(rootDir, "node_modules/mongoose"));
 
 try {
-  await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.MONGODB_DB_NAME ?? "steam_cafe", serverSelectionTimeoutMS: 4000 });
+  await mongoose.connect(mongoUri, { dbName: process.env.MONGODB_DB_NAME ?? "steam_cafe", serverSelectionTimeoutMS: 4000 });
   console.log("✅ MongoDB connected OK");
 } catch (e) {
   console.error("❌ MongoDB connection FAILED:", e.message);
@@ -34,9 +39,14 @@ try {
 // ── 3. Check bcrypt loads ──────────────────────────────────────────────────
 let bcrypt;
 try {
-  const bcryptPath = path.join(rootDir, "services/auth-service/node_modules/bcrypt");
-  bcrypt = createRequire(import.meta.url)(bcryptPath);
-  console.log("✅ bcrypt loaded OK");
+  try {
+    bcrypt = createRequire(import.meta.url)("bcryptjs");
+    console.log("✅ bcryptjs loaded OK");
+  } catch {
+    const bcryptPath = path.join(rootDir, "services/auth-service/node_modules/bcrypt");
+    bcrypt = createRequire(import.meta.url)(bcryptPath);
+    console.log("✅ bcrypt loaded OK");
+  }
 } catch (e) {
   console.error("❌ bcrypt load FAILED:", e.message);
   await mongoose.disconnect();

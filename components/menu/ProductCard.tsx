@@ -8,8 +8,11 @@ export function ProductCard({ product }: { product: Product }) {
   const { items, add } = useCart();
   const [justAdded, setJustAdded] = useState(false);
 
-  const availableQty = product.availableQuantity;
-  const inStock = product.inStock !== false && (availableQty === undefined || availableQty > 0);
+  const availableQty = product.availableQuantity ?? product.stock;
+  const inStock =
+    product.available !== false &&
+    product.inStock !== false &&
+    (availableQty === undefined || availableQty > 0);
   const inCartQty = items.find((item) => item.id === product.id)?.quantity ?? 0;
   const atStockLimit = availableQty !== undefined && inCartQty >= availableQty;
   const isLowStock = inStock && availableQty !== undefined && availableQty <= 5;
@@ -42,6 +45,13 @@ export function ProductCard({ product }: { product: Product }) {
             type="button"
             disabled={!inStock || atStockLimit}
             onClick={handleAdd}
+            style={
+              !inStock || atStockLimit
+                ? { opacity: 0.45, cursor: "not-allowed" }
+                : justAdded
+                  ? { background: "#16a34a", color: "#fff", borderColor: "#16a34a" }
+                  : undefined
+            }
           >
             {!inStock ? (
               "Sold Out"

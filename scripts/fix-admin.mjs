@@ -11,16 +11,27 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const req = createRequire(import.meta.url);
 
-// Load .env.local
-for (const line of fs.readFileSync(path.join(rootDir, ".env.local"), "utf8").split(/\r?\n/)) {
-  const m = line.match(/^([^#=]+)=(.*)$/);
-  if (m) process.env[m[1].trim()] = m[2].trim();
+// Load .env.local or .env if present
+for (const envName of [".env.local", ".env"]) {
+  const envFile = path.join(rootDir, envName);
+  if (fs.existsSync(envFile)) {
+    for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+      const m = line.match(/^([^#=]+)=(.*)$/);
+      if (m && !process.env[m[1].trim()]) process.env[m[1].trim()] = m[2].trim();
+    }
+  }
 }
 
 const mongoose = req(path.join(rootDir, "node_modules/mongoose"));
-const bcrypt = req(path.join(rootDir, "services/auth-service/node_modules/bcrypt"));
+const bcrypt = (() => {
+  try {
+    return req("bcryptjs");
+  } catch {
+    return req(path.join(rootDir, "services/auth-service/node_modules/bcrypt"));
+  }
+})();
 
-await mongoose.connect(process.env.MONGODB_URI, {
+await mongoose.connect(process.env.MONGODB_URI || "mongodb://localhost:27017/steam_cafe", {
   dbName: process.env.MONGODB_DB_NAME ?? "steam_cafe",
   serverSelectionTimeoutMS: 5000
 });
@@ -46,7 +57,7 @@ const result = await UserModel.findOneAndUpdate(
     $set: {
       fullName: "Steam Cafe Admin",
       email: "admin@steamcafe.com",
-      phone: "03001234567",
+      phone: "03288848480",
       passwordHash: hash,
       role: "admin"
     }

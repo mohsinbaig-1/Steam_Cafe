@@ -15,7 +15,7 @@ export function Footer() {
         </div>
         <div>
           <h3>Contact</h3>
-          <p><i className="fa-solid fa-phone" /> +92 300 0000000</p>
+          <p><i className="fa-solid fa-phone" /> 03288848480</p>
           <p><i className="fa-solid fa-envelope" /> info@steamcafe.com</p>
         </div>
         <div>

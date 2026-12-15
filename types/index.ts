@@ -10,6 +10,7 @@ export interface Product {
   emoji: string;
   description: string;
   available?: boolean;
+  stock?: number;
   availableQuantity?: number;
   inStock?: boolean;
 }
@@ -20,6 +21,21 @@ export interface CartItem {
   price: number;
   quantity: number;
   emoji?: string;
+}
+
+export interface DealItem {
+  productId: number;
+  quantity: number;
+}
+
+export interface Deal {
+  id: string;
+  name: string;
+  badge: string;
+  emoji: string;
+  description: string;
+  dealPrice: number;
+  items: DealItem[];
 }
 
 export interface Fulfillment {
@@ -38,9 +54,10 @@ export interface Order {
   id: string;
   items: CartItem[];
   subtotal: number;
+  discount?: number;
+  appliedDeals?: string[];
   bundleDiscount?: number;
   promoDiscount?: number;
-  discount?: number;
   promoCode?: string;
   deliveryFee: number;
   total: number;

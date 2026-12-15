@@ -53,9 +53,14 @@ function parseFulfillment(value: unknown): Fulfillment {
     };
   }
 
+  const name = typeof value.name === "string" ? value.name.trim().slice(0, 120) : "";
+  const phone = typeof value.phone === "string" ? value.phone.trim().slice(0, 40) : "";
+
   return {
     type: "pickup",
-    branch: requiredString(value.branch, "Pickup branch", 100)
+    branch: requiredString(value.branch, "Pickup branch", 100),
+    ...(name ? { name } : {}),
+    ...(phone ? { phone } : {})
   };
 }
 

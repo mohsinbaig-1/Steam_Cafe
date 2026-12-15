@@ -20,6 +20,7 @@ function getClientIp(request: Request): string {
 async function ensureConfiguredAdminUser() {
   const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD;
+  const adminPhone = process.env.ADMIN_PHONE?.trim() || "03288848480";
   if (!adminEmail || !adminPassword) {
     return;
   }
@@ -30,15 +31,21 @@ async function ensureConfiguredAdminUser() {
     await UserModel.create({
       fullName: "Steam Cafe Admin",
       email: adminEmail,
-      phone: "03000000000",
+      phone: adminPhone,
       passwordHash,
       role: "admin"
     });
-  } else if (!existing.passwordHash || existing.role !== "admin") {
+  } else if (!existing.passwordHash || existing.role !== "admin" || !existing.phone || existing.phone === "03000000000") {
     const passwordHash = existing.passwordHash || (await hashPassword(adminPassword));
     await UserModel.updateOne(
       { _id: existing._id },
-      { $set: { role: "admin", passwordHash } }
+      {
+        $set: {
+          role: "admin",
+          passwordHash,
+          ...(!existing.phone || existing.phone === "03000000000" ? { phone: adminPhone } : {})
+        }
+      }
     );
   }
 }

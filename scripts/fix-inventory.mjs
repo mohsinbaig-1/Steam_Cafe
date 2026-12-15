@@ -11,15 +11,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const req = createRequire(import.meta.url);
 
-// Load .env.local
-for (const line of fs.readFileSync(path.join(rootDir, ".env.local"), "utf8").split(/\r?\n/)) {
-  const m = line.match(/^([^#=]+)=(.*)$/);
-  if (m) process.env[m[1].trim()] = m[2].trim();
+// Load .env.local or .env if present
+for (const envName of [".env.local", ".env"]) {
+  const envFile = path.join(rootDir, envName);
+  if (fs.existsSync(envFile)) {
+    for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+      const m = line.match(/^([^#=]+)=(.*)$/);
+      if (m && !process.env[m[1].trim()]) process.env[m[1].trim()] = m[2].trim();
+    }
+  }
 }
 
 const mongoose = req(path.join(rootDir, "node_modules/mongoose"));
 
-await mongoose.connect(process.env.MONGODB_URI, {
+await mongoose.connect(process.env.MONGODB_URI || "mongodb://localhost:27017/steam_cafe", {
   dbName: process.env.MONGODB_DB_NAME ?? "steam_cafe",
   serverSelectionTimeoutMS: 5000
 });
@@ -40,7 +45,7 @@ if (products.length > 0) {
 }
 
 // Check inventory
-const inventory = await db.collection("inventories").find({}).toArray();
+const inventory = await db.collection("inventory").find({}).toArray();
 console.log("\n📋 Inventory records:", inventory.length);
 const zeroStock = inventory.filter(i => i.availableQuantity <= 0);
 if (zeroStock.length > 0) {
@@ -56,7 +61,7 @@ const productResult = await db.collection("products").updateMany(
 );
 console.log("  Products updated:", productResult.modifiedCount);
 
-const invResult = await db.collection("inventories").updateMany(
+const invResult = await db.collection("inventory").updateMany(
   { availableQuantity: { $lt: 10 } },
   { $set: { availableQuantity: 100 } }
 );
