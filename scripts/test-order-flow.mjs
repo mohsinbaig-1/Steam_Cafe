@@ -24,7 +24,7 @@ const db = mongoose.connection.db;
 const product2 = await db.collection("products").findOne({ productId: 2 });
 console.log("Product 2 in DB:", product2?.name, "- Available:", product2?.available);
 
-const inv2 = await db.collection("inventories").findOne({ productId: 2 });
+const inv2 = await db.collection("inventory").findOne({ productId: 2 });
 console.log("Inventory for Product 2:", inv2?.availableQuantity);
 
 // Verify admin user

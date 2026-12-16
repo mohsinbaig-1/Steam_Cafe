@@ -5,9 +5,18 @@ import { ProductCard } from "@/components/menu/ProductCard";
 import type { Product } from "@/types";
 
 function selectPopular(items: Product[]) {
-  return items
-    .filter((product) => product.badge === "Popular" || product.badge === "Bestseller")
-    .slice(0, 4);
+  const featured = items.filter(
+    (product) =>
+      product.badge === "Popular" ||
+      product.badge === "Bestseller" ||
+      product.badge === "New"
+  );
+  if (featured.length >= 4) {
+    return featured.slice(0, 4);
+  }
+  const featuredIds = new Set(featured.map((p) => p.id));
+  const extras = items.filter((product) => !featuredIds.has(product.id));
+  return [...featured, ...extras].slice(0, 4);
 }
 
 export function PopularProductsGrid({ initialProducts }: { initialProducts: Product[] }) {

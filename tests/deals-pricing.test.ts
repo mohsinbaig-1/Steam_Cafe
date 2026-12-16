@@ -53,6 +53,17 @@ describe("Deals & Promo Code Pricing", () => {
     expect(pickupPricing.promoError).toMatch(/delivery/i);
   });
 
+  it("applies Free Home Delivery automatically on orders Rs. 800+", () => {
+    const freeDeliveryPricing = calculateOrderPricing(
+      [{ productId: 17, unitPrice: 1200, quantity: 1 }],
+      "delivery",
+      100
+    );
+    expect(freeDeliveryPricing.subtotal).toBe(1200);
+    expect(freeDeliveryPricing.deliveryFee).toBe(0);
+    expect(freeDeliveryPricing.total).toBe(1200);
+  });
+
   it("rejects WELCOME150 when order is below minimum spend", () => {
     const pricing = calculateOrderPricing(
       [{ productId: 1, unitPrice: 260, quantity: 1 }],

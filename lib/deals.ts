@@ -23,6 +23,8 @@ export interface PromoCodeDefinition {
   maxDiscount?: number;
 }
 
+export const FREE_DELIVERY_THRESHOLD = 800;
+
 export const DEAL_BUNDLES: DealBundle[] = [];
 
 export const PROMO_CODES: Record<string, PromoCodeDefinition> = {
@@ -123,7 +125,13 @@ export function calculateOrderPricing(
     }
   }
 
-  let deliveryFee = fulfillmentType === "delivery" && subtotal > 0 ? baseDeliveryFee : 0;
+  const discountedSubtotal = Math.max(0, subtotal - bundleDiscount);
+  let deliveryFee =
+    fulfillmentType === "delivery" &&
+    subtotal > 0 &&
+    discountedSubtotal < FREE_DELIVERY_THRESHOLD
+      ? baseDeliveryFee
+      : 0;
   let promoDiscount = 0;
   let promoCode = "";
   let promoError: string | undefined;
@@ -134,12 +142,13 @@ export function calculateOrderPricing(
     if (!promo) {
       promoError = `Promo code "${normalizedCode}" is invalid or expired.`;
     } else {
-      const discountedSubtotal = Math.max(0, subtotal - bundleDiscount);
       if (promo.minSubtotal && discountedSubtotal < promo.minSubtotal) {
         promoError = `Promo code "${normalizedCode}" requires an order of at least Rs. ${promo.minSubtotal}.`;
       } else if (promo.type === "free_delivery") {
         if (fulfillmentType !== "delivery") {
           promoError = `Promo code "${normalizedCode}" only applies to delivery orders.`;
+        } else if (deliveryFee === 0) {
+          promoError = `Free home delivery already applies automatically on orders of Rs. ${FREE_DELIVERY_THRESHOLD} or more.`;
         } else {
           promoCode = promo.code;
           promoDiscount = Math.min(deliveryFee, promo.value);

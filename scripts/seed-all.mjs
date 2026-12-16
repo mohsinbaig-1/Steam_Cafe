@@ -76,7 +76,7 @@ for (const p of products) {
   if (r.upsertedCount > 0 || r.modifiedCount > 0) seeded++;
 
   // Upsert inventory — always ensure at least 100 stock
-  const inv = await db.collection("inventories").updateOne(
+  const inv = await db.collection("inventory").updateOne(
     { productId: p.id },
     { $max: { availableQuantity: 100 } },   // only increase, never decrease
     { upsert: true }
@@ -89,7 +89,7 @@ console.log(`✅ Inventory seeded/updated: ${inventorySeeded} / ${products.lengt
 
 // Final check
 const totalProducts = await db.collection("products").countDocuments({ available: true });
-const totalInventory = await db.collection("inventories").countDocuments({ availableQuantity: { $gt: 0 } });
+const totalInventory = await db.collection("inventory").countDocuments({ availableQuantity: { $gt: 0 } });
 console.log(`\n📊 Final state:`);
 console.log(`   Available products: ${totalProducts}`);
 console.log(`   In-stock inventory: ${totalInventory}`);

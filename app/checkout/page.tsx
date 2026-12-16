@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/components/cart/CartProvider";
 import { DELIVERY_FEE, money } from "@/lib/cart";
-import { calculateOrderPricing } from "@/lib/deals";
+import { calculateOrderPricing, FREE_DELIVERY_THRESHOLD } from "@/lib/deals";
 import { saveOrder } from "@/lib/orders";
 import { isValidPhone } from "@/lib/validation";
 import { Fulfillment } from "@/types";
@@ -24,7 +24,7 @@ export default function CheckoutPage() {
     address: "",
     city: "",
     area: "",
-    branch: "main",
+    branch: "kameer",
     notes: ""
   });
 
@@ -405,8 +405,12 @@ export default function CheckoutPage() {
                 </div>
                 <div className="branch-options">
                   {[
-                    ["main", "Steam Cafe - Main Branch", "Open today · 11:00 AM – 11:00 PM"],
-                    ["mall", "Steam Cafe - Mall Branch", "Open today · 11:00 AM – 12:00 AM"]
+                    [
+                      "kameer",
+                      "Steam Cafe - Adda Kameer Sharif",
+                      "Kameer Business Center, Main Road · 11:00 AM – 11:00 PM"
+                    ],
+                    ["brw", "Steam Cafe - BRW Branch", "Open daily · 11:00 AM – 11:00 PM"]
                   ].map(([value, label, text]) => (
                     <label
                       className={`branch-option ${details.branch === value ? "active" : ""}`}
@@ -615,8 +619,15 @@ export default function CheckoutPage() {
               </div>
             )}
             <div className="summary-row">
-              <span>Delivery Fee</span>
-              <strong>{money(pricing.deliveryFee)}</strong>
+              <span>
+                Delivery Fee
+                {method === "delivery" &&
+                  subtotal > 0 &&
+                  pricing.deliveryFee === 0 &&
+                  pricing.promoCode !== "FREEDELIVERY" &&
+                  ` (Free Rs. ${FREE_DELIVERY_THRESHOLD}+)`}
+              </span>
+              <strong>{pricing.deliveryFee === 0 && subtotal > 0 ? "Free" : money(pricing.deliveryFee)}</strong>
             </div>
             <div className="summary-total">
               <span>Total</span>

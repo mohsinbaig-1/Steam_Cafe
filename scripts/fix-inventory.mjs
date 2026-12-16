@@ -40,7 +40,7 @@ if (products.length > 0) {
 }
 
 // Check inventory
-const inventory = await db.collection("inventories").find({}).toArray();
+const inventory = await db.collection("inventory").find({}).toArray();
 console.log("\n📋 Inventory records:", inventory.length);
 const zeroStock = inventory.filter(i => i.availableQuantity <= 0);
 if (zeroStock.length > 0) {
@@ -56,7 +56,7 @@ const productResult = await db.collection("products").updateMany(
 );
 console.log("  Products updated:", productResult.modifiedCount);
 
-const invResult = await db.collection("inventories").updateMany(
+const invResult = await db.collection("inventory").updateMany(
   { availableQuantity: { $lt: 10 } },
   { $set: { availableQuantity: 100 } }
 );

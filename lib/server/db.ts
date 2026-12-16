@@ -26,7 +26,8 @@ export async function connectToDatabase() {
 
   if (!cached.promise) {
     cached.promise = mongoose.connect(mongodbUri, {
-      dbName: process.env.MONGODB_DB_NAME ?? "steam_cafe"
+      dbName: process.env.MONGODB_DB_NAME ?? "steam_cafe",
+      serverSelectionTimeoutMS: 2500
     });
   }
 
