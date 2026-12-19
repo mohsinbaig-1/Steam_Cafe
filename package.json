@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:selenium": "node tests/selenium/steam-cafe.test.js",
     "auth": "node services/auth-service/src/server.js",
     "seed": "node scripts/seed.mjs"
   },
@@ -35,6 +36,7 @@
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
     "postcss": "8.4.47",
+    "selenium-webdriver": "^4.51.0",
     "tailwindcss": "3.4.14",
     "typescript": "5.6.3",
     "vitest": "^2.1.9"
